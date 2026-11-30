@@ -12,6 +12,8 @@ interface Props {
   hasFile: boolean;
   /** The source has sound to mix into. */
   hasAudio: boolean;
+  /** 내보내기's 소리 제거: the result has no sound, so nothing is mixed in. */
+  muted: boolean;
   duration: number;
   now: number;
   overlays: Overlay[];
@@ -57,6 +59,8 @@ export function OverlaySection(p: Props) {
   const o = p.orientation;
   const seen = sel ? toSeen(sel, src, o) : null;
   const source = sel ? p.sources[sel.path] : undefined;
+  // Its sound can go into the result: it has some, the source has a track to mix into, 소리 제거 is off.
+  const mixable = source?.kind === "video" && source.hasAudio && p.hasAudio && !p.muted;
   const full = p.overlays.length >= MAX_OVERLAYS;
   const kind = (path: string) => (p.sources[path]?.kind === "image" ? w.image : w.video);
   const change = (patch: Partial<Overlay>) => p.selected !== null && p.onChange(p.selected, patch);
@@ -147,19 +151,21 @@ export function OverlaySection(p: Props) {
                 <button
                   type="button"
                   role="switch"
-                  aria-checked={sel.audio && source.hasAudio && p.hasAudio}
+                  aria-checked={sel.audio && mixable}
                   className="ed-switch"
-                  disabled={!source.hasAudio || !p.hasAudio}
+                  disabled={!mixable}
                   onClick={() => change({ audio: !sel.audio })}
                 >
                   <span aria-hidden="true" />
-                  {sel.audio && source.hasAudio && p.hasAudio ? w.on : w.off}
+                  {sel.audio && mixable ? w.on : w.off}
                 </button>
               </div>
               {!source.hasAudio ? (
                 <span className="ed-help">{w.noSound}</span>
               ) : !p.hasAudio ? (
                 <span className="ed-help">{w.noBaseSound}</span>
+              ) : p.muted ? (
+                <span className="ed-help">{w.soundMuted}</span>
               ) : (
                 sel.audio && (
                   <label className="ed-strength overlay">

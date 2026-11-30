@@ -126,7 +126,9 @@ export function itemTags(t: Messages, item: QueueItem): string[] {
   const edit = t.kind[info.edit];
   if (!s.codec) {
     const what = s.pieces > 1 ? `${edit} · ${w.lossless} · ${w.keptPieces(s.pieces)}` : `${edit} · ${w.lossless}`;
-    return [what, w.streamCopy, containerTag(item.output, s.codec)];
+    const tags = [what, w.streamCopy, containerTag(item.output, s.codec)];
+    if (info.removeAudio) tags.push(w.noSound);
+    return tags;
   }
   const gif = s.codec === "gif";
   const tags = [`${edit} · ${w.precise}`, codecLabel(s.codec)];
@@ -138,6 +140,7 @@ export function itemTags(t: Messages, item: QueueItem): string[] {
   if (s.overlays > 0) tags.push(w.overlays(s.overlays));
   if (s.tenBit) tags.push(w.tenBit);
   if (!gif) tags.push(containerTag(item.output, s.codec));
+  if (info.removeAudio) tags.push(w.noSound);
   return tags;
 }
 
@@ -163,6 +166,7 @@ export function waitingLine(t: Messages, item: QueueItem): string {
   // A GIF's encoder is called GIF too: named once.
   if (s.codec) parts.push(codecLabel(s.codec), ...(s.encoder && s.codec !== "gif" ? [s.encoder] : []), qualityLabel(t, info.quality));
   else parts.push(t.queueView.lossless);
+  if (info.removeAudio) parts.push(t.queueView.noSound);
   parts.push(formatTime(s.length));
   return parts.join(" · ");
 }
@@ -191,6 +195,7 @@ export function finishedLine(t: Messages, item: QueueItem): string {
       if (info.kind === "convert") parts.push(t.kind.convert, codecLabel(info.summary.codec), qualityLabel(t, info.quality));
       else if (info.summary.codec) parts.push(t.kind[info.edit], codecLabel(info.summary.codec), qualityLabel(t, info.quality));
       else parts.push(t.kind[info.edit], w.lossless);
+      if (info.kind === "export" && info.removeAudio) parts.push(w.noSound);
       if (item.elapsedMs !== null) parts.push(formatElapsed(t, item.elapsedMs));
       if (item.outputBytes !== null) parts.push(formatBytes(item.outputBytes));
       return parts.join(" · ");

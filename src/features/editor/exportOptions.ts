@@ -22,6 +22,8 @@ export interface ExportChoice {
   gifRate: number | null;
   /** GIF 크기: the short side at most this; null: the picture's. */
   gifShort: number | null;
+  /** 소리 제거: the result without its audio tracks (무손실 · 정밀; a GIF has none anyway). */
+  removeAudio: boolean;
 }
 
 export const DEFAULT_EXPORT: ExportChoice = {
@@ -31,10 +33,11 @@ export const DEFAULT_EXPORT: ExportChoice = {
   frameRate: null,
   gifRate: DEFAULT_GIF_RATE,
   gifShort: DEFAULT_GIF_SHORT,
+  removeAudio: false,
 };
 
-/** What the choice sends (lib.rs `ExportRequest` without the file and the edit): 무손실 sends no rate, a video no GIF 크기. */
-export function requestOptions(choice: ExportChoice): Pick<ExportRequest, "mode" | "codec" | "quality" | "frameRate" | "gifShort"> {
+/** What the choice sends (lib.rs `ExportRequest` without the file and the edit): 무손실 sends no rate, a video no GIF 크기, a GIF no 소리 제거. */
+export function requestOptions(choice: ExportChoice): Pick<ExportRequest, "mode" | "codec" | "quality" | "frameRate" | "gifShort" | "removeAudio"> {
   const gif = choice.codec === "gif";
   const precise = choice.mode === "precise";
   return {
@@ -43,7 +46,13 @@ export function requestOptions(choice: ExportChoice): Pick<ExportRequest, "mode"
     quality: choice.quality,
     frameRate: precise ? (gif ? choice.gifRate : choice.frameRate) : null,
     gifShort: precise && gif ? choice.gifShort : null,
+    removeAudio: choice.removeAudio && !gif,
   };
+}
+
+/** 소리 제거 does something: the source has sound and the result is not a GIF (which has none). */
+export function removesAudio(info: MediaInfo | null, choice: ExportChoice): boolean {
+  return info !== null && info.audio.length > 0 && requestOptions(choice).removeAudio;
 }
 
 export const QUALITY_VALUES: Quality[] = ["high", "balanced", "small"];
@@ -157,9 +166,10 @@ export function pictureNote(t: Messages, size: [number, number] | null, rate: nu
 }
 
 /**
- * The line under the result's name (ExportFooter). 무손실: the size to expect (`copySize`). 정밀: the
- * result's size and frame rate when they change — `picture` (화면 효과's, null: the source's); a GIF
- * always names its own, from `shown` (the picture after the 화면 효과) made GIF 크기.
+ * The line under the result's name (ExportFooter). 무손실: the size to expect (`copySize`, the whole
+ * file's share — 소리 제거 makes it a little smaller). 정밀: the result's size and frame rate when
+ * they change — `picture` (화면 효과's, null: the source's), and 소리 없음; a GIF always names its own,
+ * from `shown` (the picture after the 화면 효과) made GIF 크기.
  */
 export function saveNote(
   t: Messages,
@@ -170,12 +180,14 @@ export function saveNote(
   copySize: string | null,
 ): string {
   const w = t.exportPanel;
-  if (choice.mode !== "precise") return w.saveNoteLossless(copySize);
+  const muted = removesAudio(info, choice);
+  if (choice.mode !== "precise") return muted ? w.saveNoteLosslessMuted(copySize) : w.saveNoteLossless(copySize);
   const gif = choice.codec === "gif";
   const v = info.video;
   const rate = v ? resultRate(v, gif ? choice.gifRate : choice.frameRate, gif) : null;
   const size = gif && shown ? (gifScale(shown, choice.gifShort) ?? shown) : picture;
   const what = pictureNote(t, size, rate);
   if (gif) return w.saveNoteGif(what);
-  return what ? w.saveNotePreciseWith(what) : w.saveNotePrecise;
+  const said = [what, muted ? w.muted : ""].filter((s) => s !== "").join(" · ");
+  return said ? w.saveNotePreciseWith(said) : w.saveNotePrecise;
 }

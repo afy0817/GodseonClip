@@ -173,6 +173,7 @@ fn main() {
             effects: s.effects.clone(),
             frame_rate: None,
             gif_short: None,
+            remove_audio: false,
         };
         let prepared = export::prepare(&ff, &info, &keyframes, &req, || report.clone()).unwrap();
         let summary = prepared.summary().clone();

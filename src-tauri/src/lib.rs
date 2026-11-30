@@ -331,7 +331,7 @@ fn start_lossless_trim(
     let input = PathBuf::from(&req.path);
     let (final_path, part) = command::output_paths(&input, "_trim");
     let video_index = probed.info.video.as_ref().map(|v| v.index);
-    let args = command::lossless_trim_args(&input, video_index, plan.seek, plan.duration, &part);
+    let args = command::lossless_trim_args(&input, video_index, true, plan.seek, plan.duration, &part);
     let program = PathBuf::from(&ff.ffmpeg_path);
     let command_line = command::display_command(&program, &args);
     let id = state
@@ -795,6 +795,25 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The release build must unwind (Cargo.toml's note): `objc2::exception::catch` cannot catch
+    /// WebKit's exception for a cancelled asset request under `panic = "abort"`, and the queue's
+    /// lock recovers from a panicking event callback only when panics unwind.
+    #[test]
+    fn release_build_unwinds() {
+        let manifest = include_str!("../Cargo.toml");
+        let mut in_release = false;
+        for line in manifest.lines().map(str::trim) {
+            if line.starts_with('[') {
+                in_release = line.starts_with("[profile.release");
+            } else if in_release && line.starts_with("panic") {
+                let value = line.split('=').nth(1).map(str::trim);
+                assert_ne!(value, Some("\"abort\""), "the release build must not abort on panic: {line}");
+            }
+        }
+        // The tests themselves run with the same strategy the debug build uses.
+        assert!(cfg!(panic = "unwind"));
+    }
 
     /// `src/lib/ipc.ts` tells the two kinds apart by `kind`, next to the task's own fields.
     #[test]

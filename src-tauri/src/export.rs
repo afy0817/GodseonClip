@@ -7,7 +7,7 @@
 //! queued item holds). Every FFmpeg argument still comes from `command.rs`.
 
 use crate::command::{self, AudioPlan, Finish, LosslessCutPlan, OutputCodec, PreciseCutPlan, PreciseTrimPlan, Quality, VideoCodec};
-use crate::effects::{self, Effects};
+use crate::effects::{self, Effects, Overlay};
 use crate::encoders::{self, EncoderChoice, EncoderReport};
 use crate::ffmpeg::FfmpegInfo;
 use crate::jobs::{self, Attempt};
@@ -66,6 +66,10 @@ pub struct ExportRequest {
     /// Ignored for other codecs.
     #[serde(default)]
     pub gif_short: Option<u32>,
+    /// 소리 제거: the result has no audio track — the source's tracks are neither copied nor
+    /// encoded and no PiP sound is mixed in (무손실 · 정밀 alike). A GIF has none anyway.
+    #[serde(default)]
+    pub remove_audio: bool,
 }
 
 /// What the export will produce, for the UI.
@@ -132,6 +136,8 @@ pub struct ExportTask {
     pub mode: ExportMode,
     pub codec: OutputCodec,
     pub quality: Quality,
+    /// 소리 제거 took the source's audio out (false when it had none, or for a GIF).
+    pub remove_audio: bool,
     pub summary: ExportSummary,
 }
 
@@ -149,8 +155,8 @@ enum PrecisePlan {
 }
 
 enum How {
-    /// One stream copy: 자르기, or a 구간 제거 that keeps one piece.
-    Copy { suffix: &'static str, video_index: Option<u32>, seek: f64, duration: f64 },
+    /// One stream copy: 자르기, or a 구간 제거 that keeps one piece; `audio`: the audio tracks too.
+    Copy { suffix: &'static str, video_index: Option<u32>, audio: bool, seek: f64, duration: f64 },
     /// One stream copy per kept piece, then the join (무손실 구간 제거).
     Pieces { plan: LosslessCutPlan, video_index: u32, ffprobe: PathBuf, tag: String },
     /// Re-encoding with the chosen encoder, then its software fallback.
@@ -186,11 +192,32 @@ pub fn prepare(
 ) -> Result<Prepared, Msg> {
     let input = PathBuf::from(&req.path);
     let program = PathBuf::from(&ff.ffmpeg_path);
+    // 소리 제거: planned as the same file without audio tracks, the PiP files silent — every path
+    // below already handles a source without sound.
+    let gif = req.codec == OutputCodec::Gif;
+    let removes_audio = req.remove_audio && !gif && !info.audio.is_empty();
+    let silent;
+    let info = if removes_audio {
+        silent = MediaInfo { audio: Vec::new(), ..info.clone() };
+        &silent
+    } else {
+        info
+    };
+    let silent_effects;
+    let requested_effects = if req.remove_audio {
+        silent_effects = Effects {
+            overlays: req.effects.overlays.iter().map(|o| Overlay { audio: false, ..o.clone() }).collect(),
+            ..req.effects.clone()
+        };
+        &silent_effects
+    } else {
+        &req.effects
+    };
     let (summary, how) = match (req.mode, &req.edit) {
         (ExportMode::Lossless, _) if req.codec != OutputCodec::Source => {
             return Err(Msg::LosslessKeepsCodec);
         }
-        (ExportMode::Lossless, _) if !req.effects.is_none() => {
+        (ExportMode::Lossless, _) if !requested_effects.is_none() => {
             return Err(Msg::EffectsNeedPrecise);
         }
         (ExportMode::Lossless, _) if req.frame_rate.is_some() => {
@@ -206,7 +233,8 @@ pub fn prepare(
                 ..ExportSummary::stream_copy()
             };
             let video_index = info.video.as_ref().map(|v| v.index);
-            (summary, How::Copy { suffix: "_trim", video_index, seek: plan.seek, duration: plan.duration })
+            let audio = !info.audio.is_empty();
+            (summary, How::Copy { suffix: "_trim", video_index, audio, seek: plan.seek, duration: plan.duration })
         }
         (ExportMode::Lossless, Edit::Cut { removed }) => {
             let plan = command::plan_lossless_cut(info, keyframes, removed)?;
@@ -221,7 +249,7 @@ pub fn prepare(
                 ..ExportSummary::stream_copy()
             };
             let how = if let [piece] = plan.pieces.as_slice() {
-                How::Copy { suffix: "_cut", video_index: Some(video.index), seek: piece.seek, duration: piece.duration }
+                How::Copy { suffix: "_cut", video_index: Some(video.index), audio: plan.audio, seek: piece.seek, duration: piece.duration }
             } else {
                 // Checked before anything is written: every piece after a join starts a new coded sequence.
                 jobs::check_joins(&program, &input, video, &plan)?;
@@ -243,7 +271,7 @@ pub fn prepare(
                 }
                 PrecisePlan::Cut(p) => p.keep.clone(),
             };
-            let mut picture = effects::plan(video, &req.effects)?;
+            let mut picture = effects::plan(video, requested_effects)?;
             if let Some(p) = picture.as_mut() {
                 // The PiP files: what each is (video · image, length, sound) decides its inputs.
                 let ffprobe = Path::new(&ff.ffprobe_path);
@@ -263,10 +291,6 @@ pub fn prepare(
             let picture = picture.and_then(|p| p.in_result(&keep));
             let (picture_size, masks, overlays) = picture.as_ref().map_or((None, 0, 0), |p| (Some(p.size), p.masks.len(), p.overlays.len()));
             let mixes = command::mixes_overlay_audio(picture.as_ref());
-            let gif = VideoCodec::Gif == match &plan {
-                PrecisePlan::Trim(p) => p.codec,
-                PrecisePlan::Cut(p) => p.codec,
-            };
             // 프레임레이트, and GIF 크기 from the size the 화면 효과 made.
             let (w, h) = video.upright_size();
             let shown = picture_size.unwrap_or([w, h]);
@@ -334,6 +358,7 @@ pub fn prepare(
         mode: req.mode,
         codec: req.codec,
         quality: req.quality,
+        remove_audio: removes_audio,
         summary,
     };
     Ok(Prepared { task, input, program, how })
@@ -349,9 +374,9 @@ impl Prepared {
     pub fn into_task(self, taken: &dyn Fn(&Path) -> bool) -> Result<Task<ExportTask>, Msg> {
         let Prepared { task, input, program, how } = self;
         match how {
-            How::Copy { suffix, video_index, seek, duration } => {
+            How::Copy { suffix, video_index, audio, seek, duration } => {
                 let (final_path, part) = command::output_paths_avoiding(&input, suffix, None, taken);
-                let args = command::lossless_trim_args(&input, video_index, seek, duration, &part);
+                let args = command::lossless_trim_args(&input, video_index, audio, seek, duration, &part);
                 let command_line = command::display_command(&program, &args);
                 let work = Work::Attempts { attempts: vec![Attempt { args, label: String::new() }], total_secs: duration };
                 Ok(Task { info: task, program, work, final_path, part, command_line })
@@ -495,6 +520,7 @@ mod tests {
             effects: Effects::default(),
             frame_rate: None,
             gif_short: None,
+            remove_audio: false,
         }
     }
 
@@ -534,7 +560,7 @@ mod tests {
         let task = prepared.into_task(&|_| false).unwrap();
         assert_eq!((name(&task.final_path), name(&task.part)), ("제주 여행 01_trim.mp4".into(), "제주 여행 01_trim.part.mp4".into()));
         let plan = command::plan_lossless_trim(&media, &KF, 2.0, 5.0).unwrap();
-        let expected = command::lossless_trim_args(input, Some(0), plan.seek, plan.duration, &task.part);
+        let expected = command::lossless_trim_args(input, Some(0), false, plan.seek, plan.duration, &task.part);
         let Work::Attempts { attempts, total_secs } = &task.work else { panic!("one run") };
         assert_eq!((attempts.len(), &attempts[0].args, *total_secs), (1, &expected, plan.duration));
         assert_eq!(task.command_line, command::display_command(Path::new("/없는 경로/ffmpeg"), &expected));
@@ -688,6 +714,83 @@ mod tests {
         let task = prepared.into_task(&|_| false).unwrap();
         assert_eq!(name(&task.final_path), "출장 브이로그_cut.gif");
         assert!(task.command_line.contains("concat=n=3"), "{}", task.command_line);
+    }
+
+    fn with_sound(path: &Path) -> MediaInfo {
+        let aac = |index| crate::probe::AudioStream {
+            index,
+            codec: "aac".into(),
+            start_time: Some(0.0),
+            channels: Some(2),
+            sample_rate: Some(48000),
+            language: None,
+        };
+        MediaInfo { audio: vec![aac(1), aac(2)], ..info(path) }
+    }
+
+    fn args_of(task: &Task<ExportTask>) -> Vec<String> {
+        let Work::Attempts { attempts, .. } = &task.work else { panic!("one FFmpeg run per attempt") };
+        attempts[0].args.iter().map(|a| a.to_string_lossy().into_owned()).collect()
+    }
+
+    /// 소리 제거 from the UI: no audio map, no audio encoder, the queue item says so — 무손실 · 정밀,
+    /// 자르기 · 구간 제거.
+    #[test]
+    fn remove_audio_leaves_every_audio_track_out() {
+        let req: ExportRequest = serde_json::from_str(
+            r#"{"path":"/영상/회의 녹화.mp4","edit":{"kind":"trim","start":2,"end":5},"mode":"lossless","codec":"source","quality":"balanced","removeAudio":true}"#,
+        )
+        .unwrap();
+        assert!(req.remove_audio);
+        let input = Path::new(&req.path);
+        let media = with_sound(input);
+
+        // 무손실 자르기: only the video is copied.
+        let prepared = prepare(&ff(), &media, &KF, &req, no_report).unwrap();
+        assert_eq!(prepared.summary().audio, AudioPlan::None);
+        let task = prepared.into_task(&|_| false).unwrap();
+        assert!(task.info.remove_audio);
+        let plan = command::plan_lossless_trim(&media, &KF, 2.0, 5.0).unwrap();
+        let Work::Attempts { attempts, .. } = &task.work else { panic!() };
+        assert_eq!(attempts[0].args, command::lossless_trim_args(input, Some(0), false, plan.seek, plan.duration, &task.part));
+        // Kept: the audio is copied as before.
+        let kept = prepare(&ff(), &media, &KF, &ExportRequest { remove_audio: false, ..req.clone() }, no_report).unwrap();
+        assert_eq!(kept.summary().audio, AudioPlan::Copy);
+        let kept = kept.into_task(&|_| false).unwrap();
+        assert!(!kept.info.remove_audio);
+        assert!(args_of(&kept).windows(2).any(|w| w == ["-map", "0:a?"]));
+
+        // 무손실 구간 제거 of three pieces: no piece copies the audio.
+        let cut = ExportRequest {
+            edit: Edit::Cut { removed: vec![plan::Range::new(1.2, 2.5), plan::Range::new(5.5, 6.5)] },
+            ..req.clone()
+        };
+        let task = prepare(&ff(), &media, &KF, &cut, no_report).unwrap().into_task(&|_| false).unwrap();
+        assert!(matches!(task.work, Work::Steps { .. }));
+        assert!(!task.command_line.contains("0:a"), "{}", task.command_line);
+
+        // 정밀 자르기 · 구간 제거: only the video mapped, no audio encoder (a cut still joins its
+        // silent timing track, `anullsrc` → `anullsink`, which never reaches the result).
+        let encoders = || report(&[("libx265", "hevc", false)]);
+        for edit in [Edit::Trim { start: 1.0, end: 4.0 }, Edit::Cut { removed: vec![plan::Range::new(1.2, 2.5)] }] {
+            let precise = ExportRequest { edit, mode: ExportMode::Precise, codec: OutputCodec::Hevc, ..req.clone() };
+            let prepared = prepare(&ff(), &media, &KF, &precise, encoders).unwrap();
+            assert_eq!(prepared.summary().audio, AudioPlan::None);
+            let task = prepared.into_task(&|_| false).unwrap();
+            let args = args_of(&task);
+            let maps: Vec<&str> = args.windows(2).filter(|w| w[0] == "-map").map(|w| w[1].as_str()).collect();
+            assert!(maps == ["0:0"] || maps == ["[v]"], "{args:?}");
+            assert!(!args.iter().any(|a| a == "-c:a" || a.contains("0:a") || a.contains("aresample") || a.contains("amix")), "{args:?}");
+            assert!(task.info.remove_audio);
+            let loud = ExportRequest { remove_audio: false, ..precise };
+            let loud = prepare(&ff(), &media, &KF, &loud, encoders).unwrap();
+            assert_eq!(loud.summary().audio, AudioPlan::Aac);
+        }
+
+        // A GIF never has sound, and a source without sound has nothing to take out.
+        let gif = ExportRequest { mode: ExportMode::Precise, codec: OutputCodec::Gif, ..req.clone() };
+        assert!(!prepare(&ff(), &media, &KF, &gif, no_report).unwrap().into_task(&|_| false).unwrap().info.remove_audio);
+        assert!(!prepare(&ff(), &info(input), &KF, &req, no_report).unwrap().into_task(&|_| false).unwrap().info.remove_audio);
     }
 
     #[test]

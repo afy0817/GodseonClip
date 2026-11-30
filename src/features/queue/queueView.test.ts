@@ -39,7 +39,7 @@ const HEVC: ExportSummary = { ...COPY, length: 600, codec: "hevc", encoder: "Vid
 function item(id: number, state: QueueItem["state"], patch: Partial<QueueItem> = {}): QueueItem {
   return {
     id,
-    info: { kind: "export", source: "/영상/제주 여행.mov", sourceName: "제주 여행.mov", edit: "trim", mode: "precise", codec: "hevc", quality: "balanced", summary: HEVC },
+    info: { kind: "export", source: "/영상/제주 여행.mov", sourceName: "제주 여행.mov", edit: "trim", mode: "precise", codec: "hevc", quality: "balanced", removeAudio: false, summary: HEVC },
     state,
     canceling: false,
     output: "/영상/제주 여행_trim_h265.mp4",
@@ -107,6 +107,14 @@ test("tags and lines say what each item makes", () => {
   assert.equal(waitingLine(ko, running), "자르기 · H.265 · VideoToolbox · 균형 · 10:00.000");
   const av1 = item(3, "waiting", { info: { ...running.info, codec: "av1", quality: "small", summary: { ...HEVC, codec: "av1", encoder: "SVT-AV1", tenBit: true } }, output: "/a/b_av1.mkv" });
   assert.deepEqual(itemTags(ko, av1), ["자르기 · 정밀", "AV1", "SVT-AV1", "작은 용량", "10비트", "MKV"]);
+  // 소리 제거 shows last, 무손실 and 정밀 alike.
+  const quiet = (i: QueueItem) => ({ ...i, info: { ...i.info, removeAudio: true } }) as QueueItem;
+  assert.deepEqual(itemTags(ko, quiet(running)), ["자르기 · 정밀", "H.265", "VideoToolbox", "균형", "MP4 · hvc1", "소리 없음"]);
+  assert.deepEqual(itemTags(ko, quiet(cut)), ["구간 제거 · 무손실 · 유지 구간 3개", "스트림 복사", "MOV", "소리 없음"]);
+  assert.deepEqual(itemTags(en, quiet(cut)).at(-1), "No sound");
+  assert.equal(waitingLine(ko, quiet(cut)), "구간 제거 · 무손실 · 소리 없음 · 00:17.898");
+  const finished = { ...quiet(running), state: "done", elapsedMs: 6400, outputBytes: null } as QueueItem;
+  assert.equal(finishedLine(ko, finished), "자르기 · H.265 · 균형 · 소리 없음 · 6.4초");
 });
 
 const CONVERT: ConvertTask = {

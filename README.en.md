@@ -50,6 +50,7 @@ GodseonClip is a desktop app that **trims video losslessly in seconds** or **cut
 | Codecs | Original (stream copy) · H.265 · AV1 · GIF, quality presets High / Balanced / Small |
 | GIF | The trimmed part as an animated GIF — frame rate (15 fps by default) · size (360p by default) · a 256-color palette made for the clip, picture effects included |
 | Frame rate | Bring Precise exports and batch conversions down to 60 · 30 · 24 fps and so on (never above the original) |
+| Remove sound | Export without an audio track — Lossless and Precise, Trim and Cut out alike |
 | Hardware encoding | VideoToolbox (macOS) · NVENC · QSV · AMF (Windows) · VAAPI (Linux), falls back to a CPU encoder on failure |
 | Picture effects | Crop (fixed ratios) · 90° rotation · mirror / upside down · output size (1080p · 720p · 480p · custom) |
 | Mosaic · blur | Up to 20 boxes, each with its kind · strength · time range |
@@ -102,6 +103,8 @@ npm run tauri build -- --debug --bundles app   # quick macOS debug .app only
 
 The header at the top switches between **Trim · Cut out · Batch convert · Notifications · Queue · Open File · Settings**.
 
+The editor's right panel has tabs: **Range · Picture · Hide · On top · Export**. A tab shows a count or a dot when it holds something, and picking or dragging a range or a box on the picture or the timeline opens its tab. The name the result gets and the **Export** button stay at the bottom of the panel under every tab.
+
 ### 1. Open a file
 
 Click **Open File** in the header, or drop a video from Finder or Explorer onto the window. Anything FFmpeg reads works — MP4 · MOV · MKV · WebM and more.
@@ -114,10 +117,10 @@ Click **Open File** in the header, or drop a video from Finder or Explorer onto 
 ![Trim: IN / OUT → Precise · H.265 → Export](docs/images/trim.gif)
 
 1. Click the timeline or play, and press <kbd>I</kbd> where the part to keep starts and <kbd>O</kbd> where it ends. You can also drag the IN · OUT handles on the timeline or type times in the panel. <kbd>←</kbd> <kbd>→</kbd> move one frame, <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> one second.
-2. Pick a mode under **Export** in the right panel.
+2. Pick a mode in the right panel's **Export** tab.
    - **Lossless** — copies the streams without re-encoding. Even 4K × 10 minutes takes about a second, but the start snaps to a keyframe. MP4 · MOV get an edit list so playback starts at the IN frame.
    - **Precise** — cuts exactly from the IN frame to the frame just before OUT, and re-encodes.
-3. Video codec: **Original** (stream copy) · **H.265** · **AV1** · **GIF** ([below](#4-gif--frame-rate)). Choosing H.265 · AV1 · GIF or turning on a picture effect switches the mode to Precise. Quality is **High** (for keeping) · **Balanced** (default) · **Small** (for sharing) — values tuned with VMAF so every encoder gives the same quality. Precise can also bring the **Frame rate** down.
+3. Video codec: **Original** (stream copy) · **H.265** · **AV1** · **GIF** ([below](#4-gif--frame-rate)). Choosing H.265 · AV1 · GIF or turning on a picture effect switches the mode to Precise. Quality is **High** (for keeping) · **Balanced** (default) · **Small** (for sharing) — values tuned with VMAF so every encoder gives the same quality. Precise can also bring the **Frame rate** down. **Sound** is Keep / Remove — Remove saves the result without an audio track (Lossless and Precise alike; sound from a video put on top isn't mixed in either).
 4. **Export** adds a job to the queue, and you can open another file right away. The result is saved next to the original as `name_trim_h265.mp4` and so on.
 
 ### 3. Cut out
@@ -126,7 +129,7 @@ Click **Open File** in the header, or drop a video from Finder or Explorer onto 
 
 Choose **Cut out** in the header to mark several parts to remove.
 
-1. Press <kbd>I</kbd> where a part to remove starts, <kbd>O</kbd> where it ends, then <kbd>A</kbd> to add it (or the add button in the panel). Parts to remove are hatched on the timeline.
+1. Press <kbd>I</kbd> where a part to remove starts, <kbd>O</kbd> where it ends, then <kbd>A</kbd> to add it (or the add button in the panel's **Range** tab). Parts to remove are hatched on the timeline.
 2. Drag a part's edges on the timeline to adjust it. Pick a part in the panel list to jump to its start, and press <kbd>Delete</kbd> to remove it. Overlapping parts are merged automatically.
 3. The summary under the list shows original · removed · result lengths. A Precise export cuts every kept part frame-accurately and joins them. Lossless works too, but a short part with no keyframe inside can't be removed, and kept parts may start at the keyframe before — the panel tells you the difference beforehand.
 
@@ -145,7 +148,7 @@ Precise exports to H.264 · H.265 · AV1 can bring the **Frame rate** down too �
 
 ![Crop 9:16 → move the box → Result view](docs/images/effects.gif)
 
-The **Picture** section of the panel. Turning on an effect switches the export to Precise (picking Lossless turns effects off; the box you drew is remembered).
+The panel's **Picture** tab. Turning on an effect switches the export to Precise (picking Lossless turns effects off; the box you drew is remembered).
 
 - **Crop** — turning it on puts a box on the picture. Drag the box to move it and its corner · edge handles to resize. Ratios: Free · 16:9 · 9:16 · 1:1 · 4:3, or type X · Y · Width · Height (kept even).
 - **Rotate · flip** — 90° left / right, Mirror, Upside down.
@@ -158,7 +161,7 @@ The **Picture** section of the panel. Turning on an effect switches the export t
 
 For faces, license plates, personal details and anything else to hide.
 
-1. **Add a box to hide** puts a box in the middle of the picture (up to 20). Drag it into place and resize it with the handles.
+1. **Add a box to hide** in the panel's **Hide** tab puts a box in the middle of the picture (up to 20). Drag it into place and resize it with the handles.
 2. Pick each box's kind (**Mosaic** squares / **Blur** soft) and **Strength** (1–100, relative to the picture's short side so it looks the same at any resolution).
 3. **Start · End** hide it only in that range. Use the panel's “Playhead” buttons, or drag the ends on the timeline's **Hide** lane. Trimming or cutting out keeps the boxes on the right result times.
 
@@ -170,10 +173,10 @@ The editing view previews it close to the real result.
 
 Lay up to 4 other videos (picture in picture) or images (logo · watermark, PNG transparency too) over the picture.
 
-1. **Put a video or image on top** and pick a file; it lands at the bottom right.
+1. **Put a video or image on top** in the panel's **On top** tab and pick a file; it lands at the bottom right.
 2. Move it with the five **Position** presets (↖ ↗ ● ↙ ↘) or by dragging, and resize it from a corner (its own ratio is kept). Set its **Opacity**.
 3. Set **Start · End** and, for a video, where in it to start. A video shorter than its range disappears when it ends. It can also be dragged on the timeline's **On top** lane.
-4. A video's sound is off by default; **Mix its sound** adds it at the chosen **Volume** for that range only.
+4. A video's sound is off by default; **Mix its sound** adds it at the chosen **Volume** for that range only (not when the export removes the sound).
 5. Overlays stay upright in the result even when the picture is rotated or flipped.
 
 ### 8. Batch convert + estimated size

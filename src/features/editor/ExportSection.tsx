@@ -160,6 +160,35 @@ export function ExportSection(props: ExportProps) {
       {precise && v && <FrameRateGroup key={gif ? "gif" : "video"} t={t} v={v} choice={choice} set={set} />}
 
       {precise && gif && props.shown && <GifSizeGroup t={t} shown={props.shown} short={choice.gifShort} onShort={(gifShort) => set({ gifShort })} />}
+
+      {/* A GIF has no sound: its foot says so. */}
+      {!gif && <AudioGroup t={t} info={info} remove={choice.removeAudio} onRemove={(removeAudio) => set({ removeAudio })} />}
+    </div>
+  );
+}
+
+/**
+ * 소리: 유지 · 제거, for 무손실 and 정밀 alike. 제거 leaves every audio track out, PiP sound too. A
+ * source without sound has nothing to take out (the choice stays for the next file).
+ */
+function AudioGroup({ t, info, remove, onRemove }: { t: Messages; info: MediaInfo | null; remove: boolean; onRemove: (r: boolean) => void }) {
+  const w = t.exportPanel;
+  const silent = info !== null && info.audio.length === 0;
+  const removed = remove && !silent;
+  return (
+    <div className="ed-group" role="group" aria-label={w.audio}>
+      <span className="ed-label">{w.audio}</span>
+      <div className="ed-seg">
+        <button type="button" aria-pressed={!removed} disabled={silent} onClick={() => onRemove(false)}>
+          <b>{w.audioKeep}</b>
+          <span>{w.audioKeepUse}</span>
+        </button>
+        <button type="button" aria-pressed={removed} disabled={silent} onClick={() => onRemove(true)}>
+          <b>{w.audioRemove}</b>
+          <span>{w.audioRemoveUse}</span>
+        </button>
+      </div>
+      {silent ? <span className="ed-help">{w.audioNone}</span> : removed && <span className="ed-help">{w.audioRemoveNote}</span>}
     </div>
   );
 }

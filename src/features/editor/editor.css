@@ -318,7 +318,8 @@
   overflow: hidden;
 }
 
-/* The panel: its settings scroll; the foot stays at the bottom. */
+/* The panel: its settings scroll; the foot stays at the bottom. Each tab has its own (only the
+   picked one shows, `hidden`), so each keeps its scroll position. */
 .ed-aside-scroll {
   flex: 1 1 auto;
   min-height: 0;
@@ -326,6 +327,124 @@
   flex-direction: column;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+/* The panel's tabs (2026-11-30 user request: "큰 묶음으로 탭처럼 분리"): a strip flush under the
+   header, the tabs sharing its width; the picked one takes the panel's fill and a bar along its
+   bottom edge, as the header's kinds do. A badge says what a hidden tab holds. */
+.ed-tabs {
+  flex: none;
+  display: flex;
+  background: var(--title-bg);
+  border-bottom: 1px solid var(--title-line);
+}
+
+.ed-tabs button {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 38px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ed-tabs button + button {
+  border-left: 1px solid var(--title-line);
+}
+
+.ed-tabs button > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ed-tabs button:hover:not([aria-selected="true"]) {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.ed-tabs button[aria-selected="true"] {
+  background: var(--panel-2);
+  color: #fff;
+  box-shadow: inset 0 -2px 0 #3d74e8;
+  cursor: default;
+}
+
+.ed-tabs button:focus-visible {
+  outline: 1px solid var(--blue);
+  outline-offset: -3px;
+}
+
+.ed-tab-badge {
+  flex: none;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  background: #2a3550;
+  color: #cdd6ea;
+  font: 600 10px/16px var(--mono);
+  text-align: center;
+}
+
+.ed-tabs button[aria-selected="true"] .ed-tab-badge {
+  background: var(--blue-strong);
+  color: #fff;
+}
+
+/* 화면 on: a small square (no count). */
+.ed-tab-badge.on {
+  min-width: 6px;
+  width: 6px;
+  height: 6px;
+  padding: 0;
+  background: var(--blue);
+}
+
+/* What the effects did to the export (정밀, or off under 무손실), under the tabs whichever is shown. */
+.ed-panel-note {
+  flex: none;
+  align-items: flex-start;
+  border-bottom: 1px solid var(--line);
+}
+
+.ed-panel-note > span {
+  flex: 1 1 auto;
+  font-size: 12px;
+}
+
+.ed-note-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin: -2px -6px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+}
+
+.ed-note-close:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+
+.ed-note-close svg {
+  width: 12px;
+  height: 12px;
 }
 
 /* The final action and what goes with it, always in view. A long one (the queued item's log)
