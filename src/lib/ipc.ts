@@ -96,6 +96,7 @@ export type Msg =
   | { code: "estimateFolderFailed"; detail: string }
   | { code: "sampleFailed"; why: Msg | null }
   | { code: "sampleEmpty" }
+  | { code: "estimateNeedsPrecise" }
   // Preview
   | { code: "proxyNeedsVideo" }
   | { code: "proxyNeedsX264" }
@@ -118,7 +119,13 @@ export type Msg =
   | { code: "settingsNotSaved"; path: string; detail: string }
   | { code: "noConfigFolder" }
   | { code: "thisRunOnly" }
-  | { code: "concurrencyNotSaved" };
+  | { code: "concurrencyNotSaved" }
+  // Presets
+  | { code: "presetNameEmpty" }
+  | { code: "presetNameTooLong"; max: number }
+  | { code: "presetNameTaken"; name: string }
+  | { code: "presetNotFound"; name: string }
+  | { code: "presetLimit"; max: number };
 
 export type MsgCode = Msg["code"];
 export type MsgOf<C extends MsgCode> = Extract<Msg, { code: C }>;
@@ -267,13 +274,13 @@ export interface StartedJob {
 /** command::Quality — 고화질 · 균형 · 작은 용량. */
 export type Quality = "high" | "balanced" | "small";
 /** command::VideoCodec — the codec a re-encoded result has ("gif": the editor's export only). */
-export type VideoCodec = "h264" | "hevc" | "av1" | "gif";
-/** command::OutputCodec — "source" (원본 유지) re-encodes to the same codec, or H.264. */
-export type OutputCodec = "source" | "hevc" | "av1" | "gif";
+export type VideoCodec = "h264" | "hevc" | "av1" | "vp9" | "gif";
+/** command::OutputCodec — "source" (원본 유지) re-encodes to the same codec, or H.264; "vp9" is a WebM. */
+export type OutputCodec = "source" | "h264" | "hevc" | "av1" | "vp9" | "gif";
 /** ExportMode in lib.rs: 무손실 (stream copy) or 정밀 (re-encode). */
 export type ExportMode = "lossless" | "precise";
 /** command::AudioPlan */
-export type AudioPlan = "none" | "copy" | "aac";
+export type AudioPlan = "none" | "copy" | "aac" | "opus";
 
 /** encoders::EncoderChoice — the encoder a precise export uses, and its software fallback. */
 export interface EncoderChoice {
@@ -290,6 +297,7 @@ export interface ExportEncoders {
   h264: EncoderChoice | null;
   hevc: EncoderChoice | null;
   av1: EncoderChoice | null;
+  vp9: EncoderChoice | null;
 }
 
 /** plan::Range — seconds on the original's timeline, end exclusive. */
@@ -397,6 +405,10 @@ export interface ExportRequest {
   gifShort: number | null;
   /** 소리 제거: no audio track in the result (no PiP sound mixed in either); 무손실 · 정밀 alike. */
   removeAudio: boolean;
+  /** 해상도: 정밀 video only, the short side at most this after the 화면 효과 (never larger); null: the picture's. */
+  videoShort: number | null;
+  /** 10비트: 정밀 H.265 · AV1 · VP9, 10 bits for an 8-bit source too. */
+  tenBit: boolean;
 }
 
 export interface ExportSummary {
@@ -454,7 +466,7 @@ export type AudioOut = { kind: "none" } | { kind: "copy" } | { kind: "aac"; bitr
 
 /** convert::ConvertSettings — the 일괄 변환 screen's settings, the same for every file. */
 export interface ConvertSettings {
-  codec: "hevc" | "av1";
+  codec: ConvertCodec;
   container: Container;
   resolution: Resolution;
   audio: AudioChoice;
@@ -549,8 +561,10 @@ export interface EncoderOptions {
   /** What "자동" picks per codec. */
   auto: ExportEncoders;
   /** Every working encoder, hardware first. */
+  h264: EncoderChoice[];
   hevc: EncoderChoice[];
   av1: EncoderChoice[];
+  vp9: EncoderChoice[];
 }
 
 /** queue::ItemState */
@@ -667,6 +681,61 @@ export interface Waveform {
   elapsedMs: number;
 }
 
+/** What 일괄 변환 writes (command::check_convert_codec): never a GIF. */
+export type ConvertCodec = "h264" | "hevc" | "av1" | "vp9";
+
+/** settings::PanelMode — 간편 (목적 카드) · 고급 (every setting and the presets). */
+export type PanelMode = "simple" | "advanced";
+
+/** settings::PanelModes — as last picked, per screen. */
+export interface PanelModes {
+  export: PanelMode;
+  convert: PanelMode;
+}
+
+/** presets::PresetKind — the editor's 내보내기 tab · the 일괄 변환 screen. */
+export type PresetKind = "export" | "convert";
+
+/** presets::ExportPreset — the editor's 내보내기 choices (exportOptions.ts ExportChoice). */
+export interface ExportPreset {
+  mode: ExportMode;
+  codec: OutputCodec;
+  quality: Quality;
+  frameRate: number | null;
+  gifRate: number | null;
+  gifShort: number | null;
+  removeAudio: boolean;
+  videoShort: number | null;
+  tenBit: boolean;
+}
+
+/** presets::ConvertPreset — the 일괄 변환 settings as the screen holds them (convertView.ts ConvertChoice). */
+export interface ConvertPreset {
+  codec: ConvertCodec;
+  encoder: string | null;
+  quality: Quality;
+  container: Container;
+  resolution: Resolution;
+  frameRate: number | null;
+  audio: AudioChoice;
+  tenBit: boolean;
+  skipSame: boolean;
+  outputDir: string | null;
+  suffix: string | null;
+}
+
+/** presets::Named */
+export interface Named<T> {
+  name: string;
+  settings: T;
+}
+
+/** presets::PresetList — per kind, in the order saved. */
+export interface PresetList {
+  export: Named<ExportPreset>[];
+  convert: Named<ConvertPreset>[];
+}
+
 export const api = {
   platformInfo: () => invoke<PlatformInfo>("platform_info"),
   /** The language to start in (the saved pick, else the system's). */
@@ -704,6 +773,22 @@ export const api = {
    * estimate-changed events, one file at a time. A test no longer asked for stops; [] stops all.
    */
   estimateSizes: (req: ConvertRequest) => invoke<EstimateSnapshot>("estimate_sizes", { req }),
+  /**
+   * 예상 크기 of the editor's 정밀 내보내기 (before the 일괄 변환 files): what is known now (one
+   * entry), the rest as estimate-changed events. null stops the editor's test.
+   */
+  estimateExport: (req: ExportRequest | null) => invoke<EstimateSnapshot>("estimate_export", { req }),
+  /** 설정 프리셋 of both kinds, as saved. */
+  presets: () => invoke<PresetList>("presets"),
+  /** Saves over the preset of that name, else after the others; the list as saved. */
+  saveExportPreset: (name: string, settings: ExportPreset) => invoke<PresetList>("save_export_preset", { name, settings }),
+  saveConvertPreset: (name: string, settings: ConvertPreset) => invoke<PresetList>("save_convert_preset", { name, settings }),
+  renamePreset: (kind: PresetKind, from: string, to: string) => invoke<PresetList>("rename_preset", { kind, from, to }),
+  deletePreset: (kind: PresetKind, name: string) => invoke<PresetList>("delete_preset", { kind, name }),
+  /** 간편 · 고급 as last picked (간편 the first time). */
+  panelModes: () => invoke<PanelModes>("panel_modes"),
+  /** Remembers 간편 · 고급 for the next start. */
+  setPanelMode: (screen: PresetKind, mode: PanelMode) => invoke<void>("set_panel_mode", { screen, mode }),
   queueSnapshot: () => invoke<QueueSnapshot>("queue_snapshot"),
   /** Waiting: canceled before it starts. Running: FFmpeg stops, then the item is canceled. */
   queueCancel: (id: number) => invoke<void>("queue_cancel", { id }),

@@ -21,6 +21,7 @@ import {
   codecCell,
   codecs,
   type ConvertChoice,
+  type ConvertCodec,
   CONVERT_EXTENSIONS,
   containersFor,
   DEFAULT_CONVERT,
@@ -30,6 +31,7 @@ import {
   encoderNote,
   encodersFor,
   estimateCell,
+  holdsTenBit,
   estimateLine,
   estimateSettingsKey,
   estimateTotals,
@@ -53,6 +55,11 @@ import {
 import { useConvertList } from "./useConvertList";
 import { useEncoderOptions } from "./useEncoderOptions";
 import { useEstimates } from "./useEstimates";
+import { PresetBar } from "../presets/PresetBar";
+import { convertChoiceOf, convertPresetOf, sameConvert } from "../presets/presetView";
+import { usePresets } from "../presets/usePresets";
+import { PanelModeSwitch, TargetCards, usePanelMode } from "../presets/PanelMode";
+import { applyConvertTarget, CONVERT_TARGETS, convertTargetBlock, convertTargetOf } from "../presets/targets";
 import "../editor/editor.css";
 import "./convert.css";
 
@@ -78,6 +85,8 @@ export function ConvertScreen({ active, ffmpeg, queue, onKind, onOpenQueue, onOp
   const [started, setStarted] = useState<ConvertQueued | null>(null);
   const [startError, setStartError] = useState<Msg | null>(null);
   const encoders = useEncoderOptions(active, ffmpeg.ready ? ffmpeg.path : null);
+  const presets = usePresets("convert");
+  const [panelMode, setPanelMode] = usePanelMode("convert");
   const set = (patch: Partial<ConvertChoice>) => setChoice((c) => ({ ...c, ...patch }));
 
   // A picked encoder that a new test no longer lists goes back to "자동".
@@ -103,7 +112,7 @@ export function ConvertScreen({ active, ffmpeg, queue, onKind, onOpenQueue, onOp
 
   const webmWithoutOpus = !ffmpeg.info?.features.libopus;
   const suffixWhy = suffixProblem(t, suffixOf(choice));
-  const missingCodec = (codec: "hevc" | "av1") => encoders.options !== null && encoders.options.auto[codec] === null;
+  const missingCodec = (codec: ConvertCodec) => encoders.options !== null && encoders.options.auto[codec] === null;
   const inUse = encoderInUse(encoders.options, choice);
   const blocked: string | null = !ffmpeg.ready
     ? w.blockedNoFfmpeg
@@ -303,7 +312,10 @@ export function ConvertScreen({ active, ffmpeg, queue, onKind, onOpenQueue, onOp
 
         <aside className="ed-aside cv-aside" aria-label={w.settings}>
           <div className="ed-aside-scroll">
-          <h2 className="ed-h2">{w.settings}</h2>
+          <div className="ed-h2 pm-head">
+            <h2 className="ed-h2">{w.settings}</h2>
+            <PanelModeSwitch mode={panelMode} onMode={setPanelMode} />
+          </div>
 
           <div className={`cv-ffmpeg${ffmpeg.ready ? "" : " bad"}`}>
             {ffmpeg.ready ? <CheckIcon /> : <WarningIcon />}
@@ -322,9 +334,20 @@ export function ConvertScreen({ active, ffmpeg, queue, onKind, onOpenQueue, onOp
             </button>
           </div>
 
+          {panelMode === "simple" ? (
+            <TargetCards
+              ids={CONVERT_TARGETS}
+              current={convertTargetOf(choice)}
+              block={(id) => convertTargetBlock(t, id, encoders.options, !webmWithoutOpus)}
+              onPick={(id) => setChoice((c) => applyConvertTarget(c, id))}
+            />
+          ) : (
+            <>
+          <PresetBar id="cv-preset" presets={presets} current={convertPresetOf(choice)} same={sameConvert} onApply={(p) => setChoice(convertChoiceOf(p))} />
+
           <div className="ed-group" role="group" aria-label={w.outputCodec}>
             <span className="ed-label">{w.outputCodec}</span>
-            <div className="ed-seg">
+            <div className="ed-seg grid2">
               {codecs(t).map((c) => {
                 const missing = missingCodec(c.value);
                 return (
@@ -475,7 +498,7 @@ export function ConvertScreen({ active, ffmpeg, queue, onKind, onOpenQueue, onOp
                 </div>
                 <div className="cv-checks">
                   <label>
-                    <input type="checkbox" checked={choice.tenBit} onChange={() => set({ tenBit: !choice.tenBit })} />
+                    <input type="checkbox" checked={choice.tenBit && holdsTenBit(choice.codec)} disabled={!holdsTenBit(choice.codec)} onChange={() => set({ tenBit: !choice.tenBit })} />
                     <span>
                       {t.queueView.tenBit} <span className="ed-help">· {w.tenBitAuto}</span>
                     </span>
@@ -491,6 +514,8 @@ export function ConvertScreen({ active, ffmpeg, queue, onKind, onOpenQueue, onOp
               </div>
             )}
           </div>
+            </>
+          )}
 
           <div className="ed-save cv-save">
             <div className="cv-row">

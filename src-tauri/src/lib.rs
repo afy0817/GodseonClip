@@ -12,6 +12,7 @@ pub mod ffmpeg;
 pub mod jobs;
 pub mod msg;
 pub mod plan;
+pub mod presets;
 pub mod preview;
 pub mod probe;
 pub mod queue;
@@ -418,7 +419,7 @@ async fn estimate_sizes(app: AppHandle, state: State<'_, AppState>, req: Convert
     blocking(move || {
         let state = app.state::<AppState>();
         if req.paths.is_empty() {
-            return Ok(state.estimates.want(Vec::new()));
+            return Ok(state.estimates.want(estimate::Asker::Convert, Vec::new()));
         }
         let report = encoder_report(&app, &ff, false);
         let choice = encoders::pick(&report, req.settings.options.codec, req.settings.encoder.as_deref())?;
@@ -434,9 +435,101 @@ async fn estimate_sizes(app: AppHandle, state: State<'_, AppState>, req: Convert
                     .map_err(|e| (path.clone(), e))
             })
             .collect();
-        Ok(state.estimates.want(files))
+        Ok(state.estimates.want(estimate::Asker::Convert, files))
     })
     .await?
+}
+
+/// 예상 크기 of the editor's 정밀 내보내기 (the panel's foot), tried as the 일괄 변환 files are
+/// and before them: what is known now, the rest as `estimate-changed` events. None stops the
+/// editor's test (무손실, another screen, a request it cannot plan yet).
+#[tauri::command]
+async fn estimate_export(app: AppHandle, state: State<'_, AppState>, req: Option<ExportRequest>) -> Result<estimate::EstimateSnapshot, Msg> {
+    let Some(req) = req else {
+        return Ok(state.estimates.want(estimate::Asker::Editor, Vec::new()));
+    };
+    let ff = current_ffmpeg(&state)?;
+    let probed = probed(&state, &req.path)?;
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let report = || encoder_report(&app, &ff, false);
+        let want = export::prepare_samples(&ff, &probed.info, &probed.keyframes, &req, &report)
+            .and_then(|samples| estimate::want_for_export(&req.path, samples))
+            .map_err(|e| (req.path.clone(), e));
+        state.estimates.want(estimate::Asker::Editor, vec![want])
+    })
+    .await
+}
+
+/// 설정 프리셋 of both kinds, as saved (none without a config folder).
+#[tauri::command]
+async fn presets(app: AppHandle) -> Result<presets::PresetList, Msg> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let _one_at_a_time = state.settings_io.lock().unwrap();
+        settings_file(&app).map(|f| presets::list(&settings::load(&f).settings)).unwrap_or_default()
+    })
+    .await
+}
+
+/// Changes the presets in the settings file and gives back the list as saved.
+async fn change_presets(app: AppHandle, change: impl FnOnce(&mut settings::Settings) -> Result<(), Msg> + Send + 'static) -> Result<presets::PresetList, Msg> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let _one_at_a_time = state.settings_io.lock().unwrap();
+        let file = settings_file(&app).ok_or(Msg::NoConfigFolder)?;
+        settings::update(&file, change).map(|s| presets::list(&s))
+    })
+    .await?
+}
+
+/// 간편 · 고급 of the editor's 내보내기 tab and the 일괄 변환 screen, as last picked.
+#[tauri::command]
+async fn panel_modes(app: AppHandle) -> Result<settings::PanelModes, Msg> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let _one_at_a_time = state.settings_io.lock().unwrap();
+        settings_file(&app).map(|f| settings::panel_modes(&settings::load(&f).settings)).unwrap_or_default()
+    })
+    .await
+}
+
+/// Remembers 간편 · 고급 for the next start (the switch itself is the UI's, at once).
+#[tauri::command]
+async fn set_panel_mode(app: AppHandle, screen: presets::PresetKind, mode: settings::PanelMode) -> Result<(), Msg> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let _one_at_a_time = state.settings_io.lock().unwrap();
+        let file = settings_file(&app).ok_or(Msg::NoConfigFolder)?;
+        settings::update(&file, |s| {
+            settings::set_panel_mode(s, screen, mode);
+            Ok(())
+        })
+        .map(|_| ())
+    })
+    .await?
+}
+
+/// Saves the editor's 내보내기 choices as `name` (over the preset of that name).
+#[tauri::command]
+async fn save_export_preset(app: AppHandle, name: String, settings: presets::ExportPreset) -> Result<presets::PresetList, Msg> {
+    change_presets(app, move |s| presets::save_export(s, &name, &settings)).await
+}
+
+/// Saves the 일괄 변환 settings as `name` (over the preset of that name).
+#[tauri::command]
+async fn save_convert_preset(app: AppHandle, name: String, settings: presets::ConvertPreset) -> Result<presets::PresetList, Msg> {
+    change_presets(app, move |s| presets::save_convert(s, &name, &settings)).await
+}
+
+#[tauri::command]
+async fn rename_preset(app: AppHandle, kind: presets::PresetKind, from: String, to: String) -> Result<presets::PresetList, Msg> {
+    change_presets(app, move |s| presets::rename(s, kind, &from, &to)).await
+}
+
+#[tauri::command]
+async fn delete_preset(app: AppHandle, kind: presets::PresetKind, name: String) -> Result<presets::PresetList, Msg> {
+    change_presets(app, move |s| presets::delete(s, kind, &name)).await
 }
 
 #[tauri::command]
@@ -769,6 +862,14 @@ pub fn run() {
             convert_probe,
             queue_convert,
             estimate_sizes,
+            estimate_export,
+            presets,
+            save_export_preset,
+            save_convert_preset,
+            rename_preset,
+            delete_preset,
+            panel_modes,
+            set_panel_mode,
             queue_snapshot,
             queue_cancel,
             queue_cancel_waiting,

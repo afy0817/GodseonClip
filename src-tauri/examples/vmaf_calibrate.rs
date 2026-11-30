@@ -31,6 +31,7 @@ fn sweep(encoder: &str) -> Vec<u32> {
         "libx265" => (16..=32).step_by(2).collect(),
         "libx264" => (14..=28).collect(),
         "libsvtav1" => (20..=52).step_by(2).collect(),
+        "libvpx-vp9" => (16..=56).step_by(2).collect(),
         "hevc_videotoolbox" => (36..=84).step_by(2).collect(),
         "hevc_nvenc" | "hevc_qsv" | "hevc_amf" => (14..=38).step_by(2).collect(),
         _ => Vec::new(),
@@ -87,7 +88,9 @@ fn main() {
                 if scores.contains_key(&key) {
                     continue;
                 }
-                let encoded = work.join(format!("{encoder}-{value}.mp4"));
+                // VP9 in its own container (MP4 holds it too, but WebM is what the export writes).
+                let ext = if encoder == "libvpx-vp9" { "webm" } else { "mp4" };
+                let encoded = work.join(format!("{encoder}-{value}.{ext}"));
                 let started = Instant::now();
                 if let Err(e) = encode(&ffmpeg_path, s, encoder, value, &encoded) {
                     eprintln!("{encoder} {value} {}: encode failed: {e}", s.name);

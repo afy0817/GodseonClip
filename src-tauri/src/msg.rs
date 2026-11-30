@@ -127,6 +127,8 @@ pub enum Msg {
     EstimateFolderFailed { detail: String },
     SampleFailed { why: Option<Box<Msg>> },
     SampleEmpty,
+    /// The editor's 예상 크기 tries 정밀 only (무손실 is the kept share of the file).
+    EstimateNeedsPrecise,
 
     // Preview
     ProxyNeedsVideo,
@@ -153,6 +155,13 @@ pub enum Msg {
     NoConfigFolder,
     ThisRunOnly,
     ConcurrencyNotSaved,
+
+    // Presets
+    PresetNameEmpty,
+    PresetNameTooLong { max: usize },
+    PresetNameTaken { name: String },
+    PresetNotFound { name: String },
+    PresetLimit { max: usize },
 }
 
 impl Msg {

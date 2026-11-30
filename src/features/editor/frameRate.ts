@@ -21,6 +21,8 @@ export const VIDEO_RATES = [60, 30, 24];
 export const GIF_RATES = [25, 15, 10];
 /** GIF 크기 buttons after 원본 (짧은 변, never larger). */
 export const GIF_SHORT_SIDES = [480, 360, 240];
+/** 해상도 of a video (정밀): the short side brought down to these (as 일괄 변환's 해상도). */
+export const VIDEO_SHORT_SIDES = [1080, 720];
 /** A GIF starts at 15 fps and 360p: small enough to share, smooth enough to watch. */
 export const DEFAULT_GIF_RATE = 15;
 export const DEFAULT_GIF_SHORT = 360;
@@ -130,13 +132,18 @@ export interface GifSizeButtons {
   size: Size;
 }
 
-export function gifSizeButtons(shown: Size, short: number | null): GifSizeButtons {
+export function gifSizeButtons(shown: Size, short: number | null, sides: number[] = GIF_SHORT_SIDES): GifSizeButtons {
   const side = Math.min(shown[0], shown[1]);
   const possible = (n: number) => side > n;
   return {
     side,
     sourcePressed: short === null || !possible(short),
-    presets: GIF_SHORT_SIDES.map((value) => ({ value, pressed: possible(value) && short === value, disabled: !possible(value) })),
+    presets: sides.map((value) => ({ value, pressed: possible(value) && short === value, disabled: !possible(value) })),
     size: gifScale(shown, short) ?? shown,
   };
+}
+
+/** The 해상도 row of a video (command::plan_video_scale): the same rule as GIF 크기, 1080p · 720p. */
+export function videoSizeButtons(shown: Size, short: number | null): GifSizeButtons {
+  return gifSizeButtons(shown, short, VIDEO_SHORT_SIDES);
 }

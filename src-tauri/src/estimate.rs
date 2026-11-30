@@ -1,20 +1,23 @@
 //! 예상 크기 (Phase 3 step 3, canvas Convert.dc.html): how big a file of the 일괄 변환 list will be,
-//! from a test encode with the conversion's own settings — not from the bitrate.
+//! from a test encode with the conversion's own settings — not from the bitrate. The editor's
+//! 정밀 내보내기 asks the same way for its result (the panel's foot, [`want_for_export`]).
 //!
 //! The test converts three stretches of 10 s (around 1/6, 1/2 and 5/6 of the file, so an intro or a
 //! still opening does not decide alone; a file of [`WHOLE_FILE_UP_TO`] s or less is tried whole) and
 //! scales their size to the whole length. One file is tried at a time, never while the 작업 큐 runs
 //! an item (a test that is running then is canceled and tried again later), and a test that is no
-//! longer wanted (the settings or the list changed) is canceled. Results are kept per file and
-//! settings while the app runs. The stretches are written as `.part` files to a scratch folder of
-//! the app cache, measured and removed; the folder is emptied when the app starts and quits.
+//! longer wanted (the settings or the list changed) is canceled. The editor and the convert screen
+//! each have their own list ([`Asker`]); the editor's goes first, and a convert test it finds running
+//! is canceled and tried again after it. Results are kept per file and settings while the app runs.
+//! The stretches are written as `.part` files to a scratch folder of the app cache, measured and
+//! removed; the folder is emptied when the app starts and quits.
 
 use crate::convert::Prepared;
-use crate::jobs::{Attempt, JobEvent, JobManager};
+use crate::jobs::{Attempt, JobEvent, JobManager, StepsJob};
 use crate::msg::Msg;
 use crate::plan::Range;
 use serde::Serialize;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::UNIX_EPOCH;
@@ -108,15 +111,35 @@ pub enum EstimateEvent {
     Paused(bool),
 }
 
-/// The attempts for one stretch written to the path given; `true` = the software encoder alone.
-pub type AttemptsFn = Box<dyn Fn(Range, &Path, bool) -> Result<Vec<Attempt>, Msg> + Send>;
+/// Who asks: each has its own list of files to try. In the order they go first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Asker {
+    /// The editor's 정밀 내보내기 (one result, the one on screen).
+    Editor,
+    /// The 일괄 변환 list.
+    Convert,
+}
+
+/// What one stretch runs: an encode with its fallback, or several FFmpeg runs (a GIF's palette,
+/// then its frames).
+pub enum SampleWork {
+    Attempts(Vec<Attempt>),
+    Steps(StepsJob),
+}
+
+/// The work for stretch `i` of [`Want::windows`], written to the path given; `true` = the
+/// software encoder alone.
+pub type AttemptsFn = Box<dyn Fn(usize, &Path, bool) -> Result<SampleWork, Msg> + Send>;
 
 /// One file to try.
 pub struct Want {
     pub path: String,
     pub key: String,
     pub program: PathBuf,
+    /// The length the size is for (the file's, or the export's result).
     pub duration: f64,
+    /// The stretches to try, on that length's timeline ([`sample_windows`]).
+    pub windows: Vec<Range>,
     /// Of the files the test writes (the conversion's container).
     pub extension: String,
     /// The first encoder's name, and the software one (used once the first failed).
@@ -139,14 +162,39 @@ pub fn key_for(path: &str, prepared: &Prepared) -> Option<String> {
 /// What the estimator needs to try `prepared` (planned by `convert::prepare`).
 pub fn want_for(path: &str, prepared: Prepared) -> Result<Want, Msg> {
     let key = key_for(path, &prepared).ok_or(Msg::FileNotFound { path: None })?;
+    let windows = sample_windows(prepared.duration());
+    let tried = windows.clone();
     Ok(Want {
         path: path.to_string(),
         key,
         program: prepared.program().to_path_buf(),
         duration: prepared.duration(),
+        windows,
         extension: prepared.container().extension().to_string(),
         labels: prepared.encoder_labels(),
-        attempts: Box::new(move |sample, output, software_only| prepared.sample_attempts(sample, output, software_only)),
+        attempts: Box::new(move |i, output, software_only| prepared.sample_attempts(tried[i], output, software_only).map(SampleWork::Attempts)),
+    })
+}
+
+/// What the estimator needs to try the editor's export (`export::prepare_samples`): the key names
+/// the file as it is now and everything the request asks for (edit, way, effects), with the
+/// encoder it picked — a key no 일괄 변환 key can equal.
+pub fn want_for_export(path: &str, samples: crate::export::Samples) -> Result<Want, Msg> {
+    use std::hash::{Hash, Hasher};
+    let stamp = file_stamp(path).ok_or(Msg::FileNotFound { path: None })?;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    samples.request.hash(&mut hasher);
+    let key = format!("{stamp}|export|{:016x}|{}|{:?}", hasher.finish(), samples.labels.0, samples.labels.1);
+    let crate::export::Samples { length, windows, prepared, extension, labels, program, .. } = samples;
+    Ok(Want {
+        path: path.to_string(),
+        key,
+        program,
+        duration: length,
+        windows,
+        extension,
+        labels,
+        attempts: Box::new(move |i, output, software_only| prepared[i].sample_work(output, software_only)),
     })
 }
 
@@ -156,8 +204,8 @@ pub fn clean(dir: &Path) {
 }
 
 struct Current {
+    asker: Asker,
     want: Want,
-    windows: Vec<Range>,
     /// The stretch being tried.
     index: usize,
     /// (seconds, bytes) of the stretches done.
@@ -168,14 +216,14 @@ struct Current {
     percent: f64,
     /// Canceled because no one wants it any more: dropped once FFmpeg stopped.
     dropped: bool,
-    /// Canceled for the queue: waits again, first in line.
+    /// Canceled for the queue, or for an asker that goes first: waits again, first in its line.
     paused: bool,
 }
 
 #[derive(Default)]
 struct State {
-    /// Waiting, in the order asked for.
-    waiting: VecDeque<Want>,
+    /// Waiting, per asker in the order asked for (the first asker's go first).
+    waiting: BTreeMap<Asker, VecDeque<Want>>,
     /// Done or failed, by (path, key).
     results: HashMap<(String, String), EstimateState>,
     current: Option<Current>,
@@ -216,10 +264,12 @@ impl Estimator {
         (self.0.emit)(EstimateEvent::Entry(Self::entry(path, key, state)));
     }
 
-    /// The files to try now, in order (an Err: the file cannot be planned, and why). Results already
-    /// known come back as they are; a test no file here needs any more is canceled. The reply is
-    /// the state once the next test started, so an event sent meanwhile is never newer than it.
-    pub fn want(&self, files: Vec<Result<Want, (String, Msg)>>) -> EstimateSnapshot {
+    /// The files `asker` wants tried now, in order (an Err: the file cannot be planned, and why);
+    /// the other asker's list stays. Results already known come back as they are; a test of
+    /// `asker`'s no file here needs any more is canceled, and so is the other asker's running test
+    /// when `asker` goes first (it waits again). The reply is the state once the next test started,
+    /// so an event sent meanwhile is never newer than it.
+    pub fn want(&self, asker: Asker, files: Vec<Result<Want, (String, Msg)>>) -> EstimateSnapshot {
         let mut st = self.lock();
         // (path, key, error): the order of the reply.
         let mut order: Vec<(String, String, Option<Msg>)> = Vec::with_capacity(files.len());
@@ -241,14 +291,29 @@ impl Estimator {
                 }
             }
         }
-        st.waiting = waiting;
-        if let Some(c) = st.current.as_mut() {
-            if !c.dropped && !wanted.contains(&(c.want.path.clone(), c.want.key.clone())) {
-                c.dropped = true;
-                if let Some(job) = c.job {
-                    self.0.jobs.cancel(job);
-                }
+        let first_in_line = !waiting.is_empty();
+        st.waiting.insert(asker, waiting);
+        let mut yielded = None;
+        if let Some(c) = st.current.as_mut().filter(|c| !c.dropped) {
+            let cancel = if c.asker == asker {
+                // Its own test: kept while still wanted.
+                let gone = !wanted.contains(&(c.want.path.clone(), c.want.key.clone()));
+                c.dropped = gone;
+                gone
+            } else if c.asker > asker && first_in_line && !c.paused {
+                // The other asker's: it waits again behind this one.
+                c.paused = true;
+                yielded = Some((c.want.path.clone(), c.want.key.clone()));
+                true
+            } else {
+                false
+            };
+            if let (true, Some(job)) = (cancel, c.job) {
+                self.0.jobs.cancel(job);
             }
+        }
+        if let Some((path, key)) = yielded {
+            self.send(&path, &key, EstimateState::Waiting);
         }
         self.pump(&mut st);
         let entries = order
@@ -314,16 +379,15 @@ impl Estimator {
         }
     }
 
-    /// Starts the next file while nothing runs and the queue is idle.
+    /// Starts the next file (the first asker's first) while nothing runs and the queue is idle.
     fn pump(&self, st: &mut State) {
         while !st.busy && !st.closed && st.current.is_none() {
-            let Some(want) = st.waiting.pop_front() else { return };
-            let windows = sample_windows(want.duration);
-            if windows.is_empty() {
+            let Some((asker, want)) = st.waiting.iter_mut().find_map(|(a, list)| list.pop_front().map(|w| (*a, w))) else { return };
+            if want.windows.is_empty() || !(want.duration > 0.0) {
                 self.fail(st, &want, Msg::EstimateNeedsDuration);
                 continue;
             }
-            let current = Current { want, windows, index: 0, tried: Vec::new(), software_only: false, job: None, percent: 0.0, dropped: false, paused: false };
+            let current = Current { asker, want, index: 0, tried: Vec::new(), software_only: false, job: None, percent: 0.0, dropped: false, paused: false };
             st.current = Some(current);
             self.start_stretch(st);
         }
@@ -343,16 +407,19 @@ impl Estimator {
         let ext = &c.want.extension;
         let part = self.0.dir.join(format!("sample-{n}.part.{ext}"));
         let done = self.0.dir.join(format!("sample-{n}.{ext}"));
-        let window = c.windows[c.index];
+        let window = c.want.windows[c.index];
         let started = std::fs::create_dir_all(&self.0.dir)
             .map_err(|e| Msg::EstimateFolderFailed { detail: e.to_string() })
-            .and_then(|()| (c.want.attempts)(window, &part, c.software_only))
-            .and_then(|attempts| {
+            .and_then(|()| (c.want.attempts)(c.index, &part, c.software_only))
+            .and_then(|work| {
                 let me = self.clone();
-                self.0
-                    .jobs
-                    .start_attempts(&c.want.program, attempts, window.len(), part, done, move |e| me.on_job_event(e))
-                    .map_err(Msg::launch)
+                let on_event = move |e| me.on_job_event(e);
+                match work {
+                    SampleWork::Attempts(attempts) => {
+                        self.0.jobs.start_attempts(&c.want.program, attempts, window.len(), part, done, on_event).map_err(Msg::launch)
+                    }
+                    SampleWork::Steps(job) => Ok(self.0.jobs.start_steps(&c.want.program, job.steps, window.len(), job.scratch, part, done, on_event)),
+                }
             });
         match started {
             Ok(job) => {
@@ -387,7 +454,7 @@ impl Estimator {
                 if c.dropped || c.paused {
                     return;
                 }
-                c.percent = ((c.index as f64 + p.percent / 100.0) / c.windows.len() as f64 * 100.0).clamp(0.0, 99.9);
+                c.percent = ((c.index as f64 + p.percent / 100.0) / c.want.windows.len() as f64 * 100.0).clamp(0.0, 99.9);
                 let (path, key, percent) = (c.want.path.clone(), c.want.key.clone(), c.percent);
                 self.send(&path, &key, EstimateState::Running { percent });
             }
@@ -403,9 +470,9 @@ impl Estimator {
                     return;
                 }
                 if c.paused || f.canceled {
-                    // Tried again from its first stretch once the queue is done.
+                    // Tried again from its first stretch once the queue (or the asker going first) is done.
                     let (path, key) = (c.want.path.clone(), c.want.key.clone());
-                    st.waiting.push_front(c.want);
+                    st.waiting.entry(c.asker).or_default().push_front(c.want);
                     self.send(&path, &key, EstimateState::Waiting);
                     self.pump(&mut st);
                     return;
@@ -419,15 +486,16 @@ impl Estimator {
                 if f.note.is_some() {
                     c.software_only = true;
                 }
-                c.tried.push((c.windows[c.index].len(), bytes));
+                c.tried.push((c.want.windows[c.index].len(), bytes));
                 c.index += 1;
-                if c.index < c.windows.len() {
+                if c.index < c.want.windows.len() {
                     st.current = Some(c);
                     self.start_stretch(&mut st);
                     self.pump(&mut st);
                     return;
                 }
-                let whole = c.windows.len() == 1 && c.windows[0].start <= 0.0 && c.windows[0].end >= c.want.duration;
+                let windows = &c.want.windows;
+                let whole = windows.len() == 1 && windows[0].start <= 0.0 && windows[0].end >= c.want.duration;
                 let encoder = match (&c.want.labels, c.software_only) {
                     ((_, Some(software)), true) => software.clone(),
                     ((first, _), _) => first.clone(),
@@ -490,14 +558,18 @@ mod tests {
     }
 
     fn want(path: &str, key: &str, duration: f64, fake: Fake, calls: Arc<Mutex<Vec<(Range, bool)>>>) -> Want {
+        let windows = sample_windows(duration);
+        let tried = windows.clone();
         Want {
             path: path.into(),
             key: key.into(),
             program: PathBuf::from("/bin/sh"),
             duration,
+            windows,
             extension: "mp4".into(),
             labels: ("VideoToolbox".into(), Some("libx265".into())),
-            attempts: Box::new(move |range, out, software_only| {
+            attempts: Box::new(move |i, out, software_only| {
+                let range = tried[i];
                 calls.lock().unwrap().push((range, software_only));
                 let o = out.display();
                 let write = if fake.block {
@@ -507,14 +579,14 @@ mod tests {
                 };
                 let software = Attempt { args: sh(write), label: "libx265".into() };
                 if software_only {
-                    return Ok(vec![software]);
+                    return Ok(SampleWork::Attempts(vec![software]));
                 }
                 let hardware = if fake.fail_first {
                     Attempt { args: sh(format!("printf x > '{o}'; echo 'Error while opening encoder' >&2; exit 1")), label: "VideoToolbox".into() }
                 } else {
                     Attempt { label: "VideoToolbox".into(), ..software.clone() }
                 };
-                Ok(vec![hardware, software])
+                Ok(SampleWork::Attempts(vec![hardware, software]))
             }),
         }
     }
@@ -557,7 +629,7 @@ mod tests {
         let (e, rx) = estimator(&dir);
         let calls = Arc::new(Mutex::new(Vec::new()));
         let fake = Fake { bytes: 1000, delay: 0.0, fail_first: false, block: false };
-        let snap = e.want(vec![
+        let snap = e.want(Asker::Convert, vec![
             Ok(want("/영상/긴 클립.mp4", "k1", 600.0, fake, calls.clone())),
             Ok(want("/영상/짧은 클립.mp4", "k1", 20.0, Fake { bytes: 4321, ..fake }, calls.clone())),
             Err(("/영상/소리만.m4a".into(), Msg::ConvertNeedsVideo)),
@@ -576,7 +648,7 @@ mod tests {
         assert!(left_in(&dir).is_empty(), "every stretch removed: {:?}", left_in(&dir));
 
         // Asked again: known at once, nothing runs.
-        let again = e.want(vec![Ok(want("/영상/긴 클립.mp4", "k1", 600.0, fake, calls.clone()))]);
+        let again = e.want(Asker::Convert, vec![Ok(want("/영상/긴 클립.mp4", "k1", 600.0, fake, calls.clone()))]);
         assert_eq!(again.entries[0].state, long);
         assert_eq!(calls.lock().unwrap().len(), 4);
         clean(&dir);
@@ -590,7 +662,7 @@ mod tests {
         let dir = scratch("하드웨어 실패");
         let (e, rx) = estimator(&dir);
         let calls = Arc::new(Mutex::new(Vec::new()));
-        e.want(vec![Ok(want("/영상/a.mov", "k", 120.0, Fake { bytes: 500, delay: 0.0, fail_first: true, block: false }, calls.clone()))]);
+        e.want(Asker::Convert, vec![Ok(want("/영상/a.mov", "k", 120.0, Fake { bytes: 500, delay: 0.0, fail_first: true, block: false }, calls.clone()))]);
         let state = result_of(&rx, "/영상/a.mov");
         assert!(matches!(&state, EstimateState::Done { encoder, bytes: 6000, .. } if encoder == "libx265"), "{state:?}");
         let software: Vec<bool> = calls.lock().unwrap().iter().map(|c| c.1).collect();
@@ -609,7 +681,7 @@ mod tests {
         let calls = Arc::new(Mutex::new(Vec::new()));
         e.set_busy(true);
         let fake = Fake { bytes: 100, delay: 0.3, fail_first: false, block: false };
-        let snap = e.want(vec![Ok(want("/영상/b.mkv", "k", 60.0, fake, calls.clone()))]);
+        let snap = e.want(Asker::Convert, vec![Ok(want("/영상/b.mkv", "k", 60.0, fake, calls.clone()))]);
         assert!(snap.paused);
         assert_eq!(snap.entries[0].state, EstimateState::Waiting);
         std::thread::sleep(Duration::from_millis(300));
@@ -641,26 +713,67 @@ mod tests {
         let (e, rx) = estimator(&dir);
         let calls = Arc::new(Mutex::new(Vec::new()));
         let blocking = Fake { bytes: 0, delay: 0.0, fail_first: false, block: true };
-        e.want(vec![Ok(want("/영상/c.mp4", "high", 300.0, blocking, calls.clone()))]);
+        e.want(Asker::Convert, vec![Ok(want("/영상/c.mp4", "high", 300.0, blocking, calls.clone()))]);
         while calls.lock().unwrap().is_empty() {
             std::thread::sleep(Duration::from_millis(20));
         }
         std::thread::sleep(Duration::from_millis(200));
         // The quality changed: the old test stops, the new one runs.
         let quick = Fake { bytes: 10, delay: 0.0, fail_first: false, block: false };
-        let snap = e.want(vec![Ok(want("/영상/c.mp4", "small", 300.0, quick, calls.clone()))]);
+        let snap = e.want(Asker::Convert, vec![Ok(want("/영상/c.mp4", "small", 300.0, quick, calls.clone()))]);
         assert_eq!(snap.entries[0].state, EstimateState::Waiting);
         assert!(matches!(result_of(&rx, "/영상/c.mp4"), EstimateState::Done { bytes: 300, .. }));
         assert_eq!(e.bytes("/영상/c.mp4", "high"), None, "the canceled test keeps no result");
 
         // The list cleared while a test runs, then the app quits: nothing left in the folder.
-        e.want(vec![Ok(want("/영상/d.mp4", "k", 300.0, blocking, calls.clone()))]);
+        e.want(Asker::Convert, vec![Ok(want("/영상/d.mp4", "k", 300.0, blocking, calls.clone()))]);
         std::thread::sleep(Duration::from_millis(300));
-        e.want(Vec::new());
+        e.want(Asker::Convert, Vec::new());
         e.close();
         assert!(e.0.jobs.wait_idle(Duration::from_secs(5)));
         assert!(left_in(&dir).is_empty(), "{:?}", left_in(&dir));
         assert_eq!(e.bytes("/영상/d.mp4", "k"), None);
+        clean(&dir);
+    }
+
+    /// The editor's test goes first: a running convert test waits again behind it, and each asker's
+    /// list is its own (the editor asking for nothing leaves the convert list alone).
+    #[test]
+    fn the_editor_goes_first_and_each_asker_keeps_its_own_list() {
+        if cfg!(windows) {
+            return;
+        }
+        let dir = scratch("편집기 먼저");
+        let (e, rx) = estimator(&dir);
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let slow = Fake { bytes: 100, delay: 0.4, fail_first: false, block: false };
+        e.want(Asker::Convert, vec![Ok(want("/영상/목록 파일.mp4", "c", 60.0, slow, calls.clone()))]);
+        while calls.lock().unwrap().is_empty() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // The editor asks while the convert test runs: it stops and waits.
+        let quick = Fake { bytes: 50, delay: 0.0, fail_first: false, block: false };
+        let snap = e.want(Asker::Editor, vec![Ok(want("/영상/편집 중.mov", "export", 20.0, quick, calls.clone()))]);
+        assert_eq!(snap.entries.len(), 1, "only the editor's file in its reply");
+        assert_eq!(result_of(&rx, "/영상/편집 중.mov"), EstimateState::Done { bytes: 50, low: 50, high: 50, encoder: "VideoToolbox".into(), whole: true });
+        // Then the convert file, from its first stretch.
+        assert_eq!(result_of(&rx, "/영상/목록 파일.mp4"), EstimateState::Done { bytes: 600, low: 600, high: 600, encoder: "VideoToolbox".into(), whole: false });
+        let ranges: Vec<Range> = calls.lock().unwrap().iter().map(|c| c.0).collect();
+        assert_eq!(ranges[0], Range::new(5.0, 15.0));
+        assert_eq!(ranges[1], Range::new(0.0, 20.0), "the editor's whole result right after");
+        assert_eq!(&ranges[2..], [Range::new(5.0, 15.0), Range::new(25.0, 35.0), Range::new(45.0, 55.0)]);
+
+        // The editor asking for nothing stops only its own test.
+        let blocking = Fake { bytes: 0, delay: 0.0, fail_first: false, block: true };
+        e.want(Asker::Convert, vec![Ok(want("/영상/목록 파일 2.mp4", "c", 60.0, slow, calls.clone()))]);
+        e.want(Asker::Editor, vec![Ok(want("/영상/편집 중.mov", "export 2", 300.0, blocking, calls.clone()))]);
+        while !calls.lock().unwrap().iter().any(|c| c.0 == Range::new(45.0, 55.0)) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        e.want(Asker::Editor, Vec::new());
+        assert!(matches!(result_of(&rx, "/영상/목록 파일 2.mp4"), EstimateState::Done { bytes: 600, .. }), "the convert list went on");
+        assert_eq!(e.bytes("/영상/편집 중.mov", "export 2"), None);
+        assert!(left_in(&dir).is_empty(), "{:?}", left_in(&dir));
         clean(&dir);
     }
 }

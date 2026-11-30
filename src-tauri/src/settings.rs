@@ -31,6 +31,15 @@ pub struct Settings {
     /// kept as it is): the system's language ([`system_lang`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// 설정 프리셋, as written ([`crate::presets`] reads them; one it cannot read stays as it is).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub presets: Vec<serde_json::Value>,
+    /// 간편 · 고급 last picked in the editor's 내보내기 tab and on the 일괄 변환 screen: "simple" ·
+    /// "advanced" (kept as written; anything else reads as 간편 — [`panel_modes`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub export_panel: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub convert_panel: Option<String>,
     /// Keys this version does not know (written by a newer one), written back unchanged.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
@@ -99,6 +108,51 @@ pub fn save_queue_concurrency(file: &Path, n: usize) -> Result<(), Msg> {
     let mut settings = load(file).settings;
     settings.queue_concurrency = Some(crate::queue::clamp_concurrency(n));
     save(file, &settings)
+}
+
+/// Loads the settings, changes them with `change` and saves them when it succeeded (an unreadable
+/// file is replaced, as any save does). Returns them as saved.
+pub fn update(file: &Path, change: impl FnOnce(&mut Settings) -> Result<(), Msg>) -> Result<Settings, Msg> {
+    let mut settings = load(file).settings;
+    change(&mut settings)?;
+    save(file, &settings)?;
+    Ok(settings)
+}
+
+/// 간편 (목적 카드) or 고급 (every setting and the presets).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PanelMode {
+    #[default]
+    Simple,
+    Advanced,
+}
+
+/// The editor's 내보내기 tab and the 일괄 변환 screen (as presets name them).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub struct PanelModes {
+    pub export: PanelMode,
+    pub convert: PanelMode,
+}
+
+fn panel_mode(saved: Option<&str>) -> PanelMode {
+    if saved == Some("advanced") { PanelMode::Advanced } else { PanelMode::Simple }
+}
+
+/// The modes last picked (간편 the first time).
+pub fn panel_modes(settings: &Settings) -> PanelModes {
+    PanelModes { export: panel_mode(settings.export_panel.as_deref()), convert: panel_mode(settings.convert_panel.as_deref()) }
+}
+
+pub fn set_panel_mode(settings: &mut Settings, screen: crate::presets::PresetKind, mode: PanelMode) {
+    let value = Some(match mode {
+        PanelMode::Simple => "simple".to_string(),
+        PanelMode::Advanced => "advanced".to_string(),
+    });
+    match screen {
+        crate::presets::PresetKind::Export => settings.export_panel = value,
+        crate::presets::PresetKind::Convert => settings.convert_panel = value,
+    }
 }
 
 /// The app's language. The UI holds the dictionaries; Rust needs it only for the native quit dialog.
@@ -477,6 +531,32 @@ mod tests {
         assert_eq!(chosen_lang(&l.settings), None);
         save(&file, &l.settings).unwrap();
         assert_eq!(on_disk(&file)["language"].as_str(), Some("ja"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 간편 the first time; the pick is saved per screen, the rest of the file (presets too) stays.
+    #[test]
+    fn panel_modes_are_remembered_per_screen() {
+        use crate::presets::PresetKind;
+        let dir = temp_dir("간편 고급");
+        let file = dir.join(FILE_NAME);
+        std::fs::write(&file, r#"{"language":"ko","presets":[{"kind":"export","name":"빠르게","settings":{}}],"exportPanel":"compact"}"#).unwrap();
+        let first = load(&file).settings;
+        assert_eq!(panel_modes(&first), PanelModes { export: PanelMode::Simple, convert: PanelMode::Simple }, "an unknown word reads as 간편");
+        update(&file, |s| {
+            set_panel_mode(s, PresetKind::Convert, PanelMode::Advanced);
+            Ok(())
+        })
+        .unwrap();
+        let again = load(&file).settings;
+        assert_eq!(panel_modes(&again), PanelModes { export: PanelMode::Simple, convert: PanelMode::Advanced });
+        assert_eq!(on_disk(&file)["convertPanel"].as_str(), Some("advanced"));
+        assert_eq!(on_disk(&file)["exportPanel"].as_str(), Some("compact"), "kept as written");
+        assert_eq!(on_disk(&file)["presets"][0]["name"].as_str(), Some("빠르게"));
+        assert_eq!(on_disk(&file)["language"].as_str(), Some("ko"));
+        // A failed change saves nothing.
+        assert!(update(&file, |_| Err(Msg::PresetNameEmpty)).is_err());
+        assert_eq!(on_disk(&file)["convertPanel"].as_str(), Some("advanced"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

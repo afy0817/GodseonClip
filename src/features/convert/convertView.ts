@@ -5,6 +5,7 @@
 import type {
   AudioChoice,
   Container,
+  ConvertCodec,
   ConvertSettings,
   EncoderChoice,
   EncoderOptions,
@@ -23,9 +24,9 @@ import { wantsTenBit } from "../editor/exportOptions.ts";
 import { codecLabel, formatClock } from "../editor/format.ts";
 import { rateText, resultRate, VIDEO_RATES } from "../editor/frameRate.ts";
 
-export type ConvertCodec = "hevc" | "av1";
+export type { ConvertCodec };
 
-/** The screen's settings. Kept while the app runs (not saved — 2026-11-24 decision). */
+/** The screen's settings. Kept while the app runs (not saved — 2026-11-24 decision); a 설정 프리셋 saves them under a name (presets.rs). */
 export interface ConvertChoice {
   codec: ConvertCodec;
   /** null: "자동". */
@@ -41,7 +42,7 @@ export interface ConvertChoice {
   skipSame: boolean;
   /** null: next to each original. */
   outputDir: string | null;
-  /** null: the codec's own ending (`_h265` · `_av1`). */
+  /** null: the codec's own ending (`_h264` · `_h265` · `_av1` · `_vp9`). */
   suffix: string | null;
 }
 
@@ -67,14 +68,24 @@ export const CONVERT_EXTENSIONS = [
 
 export function codecs(t: Messages): { value: ConvertCodec; label: string; use: string }[] {
   return [
+    { value: "h264", label: "H.264", use: t.convert.codecUse.h264 },
     { value: "hevc", label: "H.265", use: t.convert.codecUse.hevc },
     { value: "av1", label: "AV1", use: t.convert.codecUse.av1 },
+    { value: "vp9", label: "VP9", use: t.convert.codecUse.vp9 },
   ];
 }
 
-/** H.265: MP4 · MKV · MOV; AV1: MP4 · MKV · WebM (command::Container::holds). */
+/** H.264 · H.265: MP4 · MKV · MOV; AV1: MP4 · MKV · WebM; VP9: WebM · MKV (command::Container::holds). */
 export function containersFor(codec: ConvertCodec): Container[] {
-  return codec === "hevc" ? ["mp4", "mkv", "mov"] : ["mp4", "mkv", "webm"];
+  switch (codec) {
+    case "h264":
+    case "hevc":
+      return ["mp4", "mkv", "mov"];
+    case "av1":
+      return ["mp4", "mkv", "webm"];
+    case "vp9":
+      return ["webm", "mkv"];
+  }
 }
 
 const RESOLUTION_VALUES: Resolution[] = ["source", "p1080", "p720"];
@@ -99,16 +110,21 @@ export function qualityNote(t: Messages, q: Quality): string {
 }
 
 export function defaultSuffix(codec: ConvertCodec): string {
-  return codec === "hevc" ? "_h265" : "_av1";
+  return { h264: "_h264", hevc: "_h265", av1: "_av1", vp9: "_vp9" }[codec];
+}
+
+/** 10비트 means something for this codec (H.264 is written in 8 bits: command::VideoCodec::holds_ten_bit). */
+export function holdsTenBit(codec: ConvertCodec): boolean {
+  return codec !== "h264";
 }
 
 export function suffixOf(choice: ConvertChoice): string {
   return choice.suffix ?? defaultSuffix(choice.codec);
 }
 
-/** Another codec: a container it cannot go in becomes MP4, the encoder "자동" (names are per codec). */
+/** Another codec: a container it cannot go in becomes its first (MP4, a WebM for VP9), the encoder "자동" (names are per codec). */
 export function withCodec(choice: ConvertChoice, codec: ConvertCodec): ConvertChoice {
-  const container = containersFor(codec).includes(choice.container) ? choice.container : "mp4";
+  const container = containersFor(codec).includes(choice.container) ? choice.container : containersFor(codec)[0];
   return { ...choice, codec, container, encoder: null };
 }
 
@@ -175,7 +191,7 @@ export function encoderNote(t: Messages, options: EncoderOptions | null, choice:
   const w = t.convert.encoder;
   const enc = encoderInUse(options, choice);
   if (!options) return "";
-  if (!enc) return choice.codec === "hevc" ? w.noHevc : w.noAv1;
+  if (!enc) return w.noEncoder[choice.codec];
   if (enc.hardware) return enc.fallbackLabel ? w.hardwareFallback(enc.fallbackLabel) : w.hardwareNote;
   if (choice.codec === "av1" && !options.av1.some((e) => e.hardware)) return w.av1Cpu;
   if (choice.codec === "hevc" && options.hevc.some((e) => e.hardware)) return w.cpuSmaller;

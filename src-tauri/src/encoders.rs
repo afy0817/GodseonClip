@@ -1,4 +1,4 @@
-//! Checks which H.265 / AV1 encoders actually work on this machine.
+//! Checks which H.265 / AV1 / H.264 / VP9 encoders actually work on this machine.
 //!
 //! Being listed in `ffmpeg -encoders` only means the build supports an encoder; a missing
 //! driver or GPU still makes it fail. Each candidate encodes three frames of a test pattern.
@@ -27,6 +27,7 @@ const CANDIDATES: &[(&str, &str, bool)] = &[
     ("libx265", "hevc", false),
     ("libsvtav1", "av1", false),
     ("libx264", "h264", false),
+    ("libvpx-vp9", "vp9", false),
 ];
 
 #[derive(Debug, Clone, Serialize)]
@@ -116,6 +117,7 @@ pub fn label(encoder: &str) -> String {
         "hevc_vaapi" | "av1_vaapi" => "VAAPI",
         "hevc_mf" | "av1_mf" => "Media Foundation",
         "libsvtav1" => "SVT-AV1",
+        "libvpx-vp9" => "libvpx (VP9)",
         other => other,
     }
     .to_string()
@@ -140,6 +142,7 @@ pub struct ExportEncoders {
     pub h264: Option<EncoderChoice>,
     pub hevc: Option<EncoderChoice>,
     pub av1: Option<EncoderChoice>,
+    pub vp9: Option<EncoderChoice>,
 }
 
 impl ExportEncoders {
@@ -148,6 +151,7 @@ impl ExportEncoders {
             VideoCodec::H264 => self.h264.as_ref(),
             VideoCodec::Hevc => self.hevc.as_ref(),
             VideoCodec::Av1 => self.av1.as_ref(),
+            VideoCodec::Vp9 => self.vp9.as_ref(),
             // FFmpeg's own `gif` encoder: nothing to test or choose (`export::prepare`).
             VideoCodec::Gif => None,
         }
@@ -171,17 +175,19 @@ pub fn export_choices(report: &EncoderReport) -> ExportEncoders {
             fallback_label: fallback.map(|f| label(&f.name)),
         })
     };
-    ExportEncoders { h264: choose("h264"), hevc: choose("hevc"), av1: choose("av1") }
+    ExportEncoders { h264: choose("h264"), hevc: choose("hevc"), av1: choose("av1"), vp9: choose("vp9") }
 }
 
 /// The 일괄 변환 screen's 인코더 list: "자동" (what a precise export picks) and every working
-/// encoder for H.265 and AV1 that the export has settings for, in preference order.
+/// encoder for H.264 · H.265 · AV1 · VP9 that the export has settings for, in preference order.
 #[derive(Debug, Clone, PartialEq, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct EncoderOptions {
     pub auto: ExportEncoders,
+    pub h264: Vec<EncoderChoice>,
     pub hevc: Vec<EncoderChoice>,
     pub av1: Vec<EncoderChoice>,
+    pub vp9: Vec<EncoderChoice>,
 }
 
 fn codec_name(codec: VideoCodec) -> &'static str {
@@ -189,6 +195,7 @@ fn codec_name(codec: VideoCodec) -> &'static str {
         VideoCodec::H264 => "h264",
         VideoCodec::Hevc => "hevc",
         VideoCodec::Av1 => "av1",
+        VideoCodec::Vp9 => "vp9",
         VideoCodec::Gif => "gif",
     }
 }
@@ -222,7 +229,13 @@ pub fn encoder_options(report: &EncoderReport) -> EncoderOptions {
         list.sort_by_key(|c| !c.hardware);
         list
     };
-    EncoderOptions { auto: export_choices(report), hevc: all(VideoCodec::Hevc), av1: all(VideoCodec::Av1) }
+    EncoderOptions {
+        auto: export_choices(report),
+        h264: all(VideoCodec::H264),
+        hevc: all(VideoCodec::Hevc),
+        av1: all(VideoCodec::Av1),
+        vp9: all(VideoCodec::Vp9),
+    }
 }
 
 /// The encoder a conversion to `codec` runs: "자동" (None) or the one the user picked, if it still

@@ -102,7 +102,7 @@ export default function App() {
       <div hidden={view !== "editor"}>
         <EditorScreen
           active={view === "editor"}
-          ffmpeg={ffmpeg}
+          ffmpeg={{ ...ffmpeg, info: ffmpeg.ready ? (locate?.info ?? null) : null }}
           mode={mode}
           onKind={onKind}
           queue={queue}

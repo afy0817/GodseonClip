@@ -1,4 +1,4 @@
-// What the export panel's choices (방식 · 비디오 코덱 · 품질 · 프레임레이트 · GIF 크기) will produce,
+// What the export panel's choices (방식 · 비디오 코덱 · 품질 · 프레임레이트 · 해상도 · 10비트 · GIF 크기) will produce,
 // as the UI explains it before exporting. Rust decides the real thing (command::plan_precise_trim);
 // these mirror it.
 
@@ -24,6 +24,10 @@ export interface ExportChoice {
   gifShort: number | null;
   /** 소리 제거: the result without its audio tracks (무손실 · 정밀; a GIF has none anyway). */
   removeAudio: boolean;
+  /** 해상도 of a video (정밀): the short side at most this, never larger; null: the picture's. */
+  videoShort: number | null;
+  /** 10비트 (정밀 H.265 · AV1 · VP9): 10 bits for an 8-bit source too. */
+  tenBit: boolean;
 }
 
 export const DEFAULT_EXPORT: ExportChoice = {
@@ -34,10 +38,22 @@ export const DEFAULT_EXPORT: ExportChoice = {
   gifRate: DEFAULT_GIF_RATE,
   gifShort: DEFAULT_GIF_SHORT,
   removeAudio: false,
+  videoShort: null,
+  tenBit: false,
 };
 
-/** What the choice sends (lib.rs `ExportRequest` without the file and the edit): 무손실 sends no rate, a video no GIF 크기, a GIF no 소리 제거. */
-export function requestOptions(choice: ExportChoice): Pick<ExportRequest, "mode" | "codec" | "quality" | "frameRate" | "gifShort" | "removeAudio"> {
+/** The codecs written in 10 bits when asked (command::VideoCodec::holds_ten_bit): not H.264, not a GIF. */
+export function holdsTenBit(codec: VideoCodec): boolean {
+  return codec === "hevc" || codec === "av1" || codec === "vp9";
+}
+
+/**
+ * What the choice sends (lib.rs `ExportRequest` without the file and the edit): 무손실 sends no rate
+ * or size, a video no GIF 크기, a GIF no 해상도 · 10비트 · 소리 제거.
+ */
+export function requestOptions(
+  choice: ExportChoice,
+): Pick<ExportRequest, "mode" | "codec" | "quality" | "frameRate" | "gifShort" | "removeAudio" | "videoShort" | "tenBit"> {
   const gif = choice.codec === "gif";
   const precise = choice.mode === "precise";
   return {
@@ -47,6 +63,8 @@ export function requestOptions(choice: ExportChoice): Pick<ExportRequest, "mode"
     frameRate: precise ? (gif ? choice.gifRate : choice.frameRate) : null,
     gifShort: precise && gif ? choice.gifShort : null,
     removeAudio: choice.removeAudio && !gif,
+    videoShort: precise && !gif ? choice.videoShort : null,
+    tenBit: precise && choice.tenBit && choice.codec !== "source" && holdsTenBit(choice.codec),
   };
 }
 
@@ -69,7 +87,7 @@ export function isWholeFile(start: number, end: number, duration: number): boole
   return start <= WHOLE_FILE_SLACK && end >= duration - WHOLE_FILE_SLACK;
 }
 
-/** The codec a precise export writes; "원본 유지" keeps H.264 · H.265 · AV1, anything else becomes H.264. */
+/** The codec a precise export writes; "원본 유지" keeps H.264 · H.265 · AV1, anything else (VP9 too) becomes H.264. */
 export function targetCodec(codec: OutputCodec, sourceCodec: string | undefined): VideoCodec {
   if (codec !== "source") return codec;
   return sourceCodec === "hevc" ? "hevc" : sourceCodec === "av1" ? "av1" : "h264";
@@ -106,8 +124,8 @@ export function outputEnding(info: MediaInfo, choice: ExportChoice, whole: boole
   const lower = sourceExt.toLowerCase();
   const keeps =
     codec === "av1" ? ["mp4", "mkv"].includes(lower) : ["mp4", "m4v", "mov", "mkv"].includes(lower);
-  const ext = choice.codec === "source" && keeps ? sourceExt : "mp4";
-  const codecSuffix = choice.codec === "hevc" ? "_h265" : choice.codec === "av1" ? "_av1" : "";
+  const ext = codec === "vp9" ? "webm" : choice.codec === "source" && keeps ? sourceExt : "mp4";
+  const codecSuffix = { source: "", h264: "_h264", hevc: "_h265", av1: "_av1", vp9: "_vp9", gif: "" }[choice.codec];
   const suffix = editor === "cut" ? `_cut${codecSuffix}` : whole ? codecSuffix || "_trim" : `_trim${codecSuffix}`;
   return { suffix, ext };
 }
@@ -148,12 +166,14 @@ export function encoderLine(t: Messages, info: MediaInfo, choice: ExportChoice, 
   } else {
     parts.push(w.software(enc.label));
     if (codec === "av1") parts.push(w.av1Slow);
+    if (codec === "vp9") parts.push(w.vp9);
   }
   const source = info.video?.codec;
   if (choice.codec === "source" && codec === "h264" && source && source !== "h264") {
     parts.push(w.toH264(codecLabel(source)));
   }
-  if (codec !== "h264" && wantsTenBit(info)) parts.push(info.video?.hdr ? w.tenBitHdr : w.tenBit);
+  if (holdsTenBit(codec) && wantsTenBit(info)) parts.push(info.video?.hdr ? w.tenBitHdr : w.tenBit);
+  else if (holdsTenBit(codec) && choice.tenBit) parts.push(w.toTenBit);
   return parts.join(" · ");
 }
 
@@ -166,26 +186,20 @@ export function pictureNote(t: Messages, size: [number, number] | null, rate: nu
 }
 
 /**
- * The line under the result's name (ExportFooter). 무손실: the size to expect (`copySize`, the whole
- * file's share — 소리 제거 makes it a little smaller). 정밀: the result's size and frame rate when
- * they change — `picture` (화면 효과's, null: the source's), and 소리 없음; a GIF always names its own,
+ * The line under the result's name (ExportFooter; the size to expect is the 크기 row above it,
+ * exportSize.ts). 무손실: a stream copy, 소리 없음. 정밀: the result's size and frame rate when they
+ * change — `picture` (화면 효과's, null: the source's), and 소리 없음; a GIF always names its own,
  * from `shown` (the picture after the 화면 효과) made GIF 크기.
  */
-export function saveNote(
-  t: Messages,
-  info: MediaInfo,
-  choice: ExportChoice,
-  picture: [number, number] | null,
-  shown: [number, number] | null,
-  copySize: string | null,
-): string {
+export function saveNote(t: Messages, info: MediaInfo, choice: ExportChoice, picture: [number, number] | null, shown: [number, number] | null): string {
   const w = t.exportPanel;
   const muted = removesAudio(info, choice);
-  if (choice.mode !== "precise") return muted ? w.saveNoteLosslessMuted(copySize) : w.saveNoteLossless(copySize);
+  if (choice.mode !== "precise") return muted ? w.saveNoteLosslessMuted : w.saveNoteLossless;
   const gif = choice.codec === "gif";
   const v = info.video;
   const rate = v ? resultRate(v, gif ? choice.gifRate : choice.frameRate, gif) : null;
-  const size = gif && shown ? (gifScale(shown, choice.gifShort) ?? shown) : picture;
+  // 해상도 brings the picture the 화면 효과 made down (the same rule as GIF 크기: the short side, never up).
+  const size = gif && shown ? (gifScale(shown, choice.gifShort) ?? shown) : shown ? (gifScale(picture ?? shown, choice.videoShort) ?? picture) : picture;
   const what = pictureNote(t, size, rate);
   if (gif) return w.saveNoteGif(what);
   const said = [what, muted ? w.muted : ""].filter((s) => s !== "").join(" · ");

@@ -1524,6 +1524,8 @@ fn queue_export(
         frame_rate: None,
         gif_short: None,
         remove_audio: false,
+        video_short: None,
+        ten_bit: false,
     };
     let prepared = export::prepare(ff, &info, &kf, &req, x265_only).unwrap();
     queue.add(|taken| prepared.into_task(taken)).unwrap()
@@ -1993,7 +1995,7 @@ fn estimate_is_close_to_the_size_the_conversion_makes() {
             let path = file.display().to_string();
             let info = probe::probe(&ffprobe, file).unwrap();
             let plan = || convert::prepare(&ff, &path, &info, &settings, &choice).unwrap();
-            let snap = estimator.want(vec![Ok(estimate::want_for(&path, plan()).unwrap())]);
+            let snap = estimator.want(estimate::Asker::Convert, vec![Ok(estimate::want_for(&path, plan()).unwrap())]);
             assert_eq!(snap.entries.len(), 1);
             let estimate::EstimateState::Done { bytes, low, high, whole, encoder: used } = estimate_done(&rx, &path) else { panic!("{encoder}: no estimate") };
             assert_eq!(used, choice.label);
@@ -2059,13 +2061,13 @@ fn estimate_pauses_for_the_queue_and_a_canceled_test_leaves_nothing() {
     };
 
     // The queue starts an item during the test: FFmpeg stops, its .part goes, the file waits.
-    estimator.want(vec![want()]);
+    estimator.want(estimate::Asker::Convert, vec![want()]);
     running(&rx);
     assert_eq!(jobs.running_count(), 1);
     estimator.set_busy(true);
     assert!(jobs.wait_idle(Duration::from_secs(8)));
     assert!(files_in(&scratch).is_empty(), "{:?}", files_in(&scratch));
-    let snap = estimator.want(vec![want()]);
+    let snap = estimator.want(estimate::Asker::Convert, vec![want()]);
     assert!(snap.paused);
     assert_eq!(snap.entries[0].state, estimate::EstimateState::Waiting);
     std::thread::sleep(Duration::from_millis(500));
@@ -2074,7 +2076,7 @@ fn estimate_pauses_for_the_queue_and_a_canceled_test_leaves_nothing() {
     // The queue is done: tried again; then the list is cleared mid-test and the app quits.
     estimator.set_busy(false);
     running(&rx);
-    estimator.want(Vec::new());
+    estimator.want(estimate::Asker::Convert, Vec::new());
     assert!(jobs.wait_idle(Duration::from_secs(8)));
     assert!(files_in(&scratch).is_empty(), "{:?}", files_in(&scratch));
     assert_eq!(estimator.bytes(&path, &snap.entries[0].key), None);
@@ -2083,6 +2085,300 @@ fn estimate_pauses_for_the_queue_and_a_canceled_test_leaves_nothing() {
     assert!(!scratch.exists());
     let left = files_in(&dir);
     assert_eq!(left, [clip.file_name().unwrap().to_string_lossy().into_owned()], "only the original");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The export itself, as the queue runs it (one encode, or a GIF's two runs); the size it made.
+fn exported_size(ff: &ffmpeg::FfmpegInfo, prepared: export::Prepared) -> u64 {
+    let out = run_export(ff, prepared);
+    let size = std::fs::metadata(&out).unwrap().len();
+    std::fs::remove_file(&out).unwrap();
+    size
+}
+
+/// The export itself, as the queue runs it; the file it made.
+fn run_export(ff: &ffmpeg::FfmpegInfo, prepared: export::Prepared) -> PathBuf {
+    let task = prepared.into_task(&|_| false).unwrap();
+    let jobs = JobManager::default();
+    let (tx, rx) = mpsc::channel();
+    let on_event = move |e| {
+        let _ = tx.send(e);
+    };
+    let program = Path::new(&ff.ffmpeg_path);
+    match task.work {
+        queue::Work::Attempts { attempts, total_secs } => {
+            jobs.start_attempts(program, attempts, total_secs, task.part, task.final_path, on_event).unwrap();
+        }
+        queue::Work::Steps { build, length } => {
+            let job = build().unwrap();
+            jobs.start_steps(program, job.steps, length, job.scratch, task.part, task.final_path, on_event);
+        }
+    }
+    loop {
+        if let JobEvent::Finished(f) = rx.recv_timeout(Duration::from_secs(300)).expect("export") {
+            assert!(f.ok, "{:?} {:?}", f.error, f.log);
+            return PathBuf::from(f.output.unwrap());
+        }
+    }
+}
+
+/// 간편's cards (2026-11-30): 메신저 · SNS 공유 is an H.264 MP4, 웹용 a VP9 WebM with Opus sound —
+/// both brought down to 해상도 and keeping the sound in sync, a cut too; 10비트 makes a 10-bit
+/// VP9 (profile 2) and H.265 from an 8-bit source; 일괄 변환 writes a VP9 WebM and an H.264 MP4.
+#[test]
+#[ignore = "needs FFmpeg 6.0+ installed"]
+fn webm_vp9_and_h264_are_written_as_the_cards_ask() {
+    let ff = ffmpeg_or_panic();
+    let have = |e: &str| ff.video_encoders.iter().any(|v| v == e);
+    assert!(have("libx264") && have("libvpx-vp9") && have("libx265") && ff.features.libopus, "needs libx264 · libvpx-vp9 · libx265 · libopus");
+    let dir = temp_dir("webm-h264");
+    let clip = dir.join("간편 카드 클립 01.mp4");
+    let mut args = os_args(&[
+        "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
+        "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=25:duration=6",
+        "-f", "lavfi", "-i", r"aevalsrc=exprs='if(between(t\,3.0\,3.001)\,0.9\,0)':s=44100:d=6",
+        "-c:v", "libx264", "-g", "25", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
+    ]);
+    args.push(clip.as_os_str().to_owned());
+    run_ok(&ff, &args);
+    let (info, kf) = opened(&ff, &clip);
+    let software = || encoders::EncoderReport {
+        tests: [("libx264", "h264"), ("libvpx-vp9", "vp9"), ("libx265", "hevc")]
+            .iter()
+            .map(|(name, codec)| encoders::EncoderTest { name: name.to_string(), codec: codec.to_string(), hardware: false, ok: true, millis: 1, error: None })
+            .collect(),
+        preferred_hevc: Some("libx265".into()),
+        preferred_av1: None,
+    };
+    let request = |edit: Edit, codec: command::OutputCodec, video_short: Option<u32>, ten_bit: bool| ExportRequest {
+        path: clip.display().to_string(),
+        edit,
+        mode: ExportMode::Precise,
+        codec,
+        quality: command::Quality::Balanced,
+        effects: Default::default(),
+        frame_rate: None,
+        gif_short: None,
+        remove_audio: false,
+        video_short,
+        ten_bit,
+    };
+    let export = |req: &ExportRequest| run_export(&ff, export::prepare(&ff, &info, &kf, req, software).unwrap());
+    let trim = Edit::Trim { start: 1.0, end: 5.0 };
+    let cut = Edit::Cut { removed: vec![plan::Range::new(2.0, 2.5)] };
+    let probe_out = |out: &Path| probe::probe(Path::new(&ff.ffprobe_path), out).unwrap();
+
+    for (label, codec, ext, audio) in [("공유 H.264", command::OutputCodec::H264, "mp4", "aac"), ("웹용 VP9", command::OutputCodec::Vp9, "webm", "opus")] {
+        let out = export(&request(trim.clone(), codec, Some(360), false));
+        assert_eq!(out.extension().unwrap(), ext, "{label}");
+        let p = probe_out(&out);
+        let v = p.video.as_ref().unwrap();
+        assert_eq!((v.codec.as_str(), v.width, v.height, p.audio[0].codec.as_str()), (if ext == "mp4" { "h264" } else { "vp9" }, 640, 360, audio), "{label}");
+        assert!((p.duration - 4.0).abs() < 0.08, "{label}: {}", p.duration);
+        let click = click_time(&ff, &out);
+        assert!((click - 2.0).abs() < 0.03, "{label}: click at {click}");
+        std::fs::remove_file(&out).unwrap();
+    }
+
+    // A VP9 cut: the pieces joined, the sound (Opus) in place after the join.
+    let out = export(&request(cut, command::OutputCodec::Vp9, None, false));
+    let p = probe_out(&out);
+    assert_eq!((p.video.as_ref().unwrap().codec.as_str(), p.video.as_ref().unwrap().width, p.audio[0].codec.as_str()), ("vp9", 1280, "opus"));
+    assert!((p.duration - 5.5).abs() < 0.08, "cut: {}", p.duration);
+    let click = click_time(&ff, &out);
+    assert!((click - 2.5).abs() < 0.03, "cut: click at {click}");
+    std::fs::remove_file(&out).unwrap();
+
+    // Two 5.1(side) tracks (AC-3, as cameras write): libopus refuses that layout (PROGRESS 알게 된 것
+    // 58), so every path to a WebM brings it to 5.1 first — a trim (`-af`), a cut (in the concat
+    // graph), and a trim mixing PiP sound into the first track (in the graph, `-filter:a:1` for the other).
+    let surround = dir.join("5.1 두 트랙 02.mkv");
+    let mut args = os_args(&[
+        "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
+        "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=4",
+        "-f", "lavfi", "-i", "sine=f=440:d=4,aformat=channel_layouts=5.1(side)",
+        "-f", "lavfi", "-i", "sine=f=660:d=4,aformat=channel_layouts=5.1(side)",
+        "-map", "0", "-map", "1", "-map", "2", "-c:v", "libx264", "-c:a", "ac3",
+    ]);
+    args.push(surround.as_os_str().to_owned());
+    run_ok(&ff, &args);
+    let pip = dir.join("올릴 영상 03.mp4");
+    let mut args = os_args(&[
+        "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
+        "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=25:duration=4",
+        "-f", "lavfi", "-i", "sine=f=880:d=4",
+        "-c:v", "libx264", "-c:a", "aac", "-shortest",
+    ]);
+    args.push(pip.as_os_str().to_owned());
+    run_ok(&ff, &args);
+    let (sinfo, skf) = opened(&ff, &surround);
+    assert_eq!(sinfo.audio.len(), 2);
+    let mut mixed = ExportRequest { path: surround.display().to_string(), ..request(Edit::Trim { start: 0.5, end: 3.5 }, command::OutputCodec::Vp9, None, false) };
+    mixed.effects.overlays = vec![effects::Overlay {
+        path: pip.display().to_string(),
+        x: 0,
+        y: 0,
+        width: 80,
+        height: 60,
+        start: 1.0,
+        end: 3.0,
+        offset: 0.0,
+        opacity: 100,
+        audio: true,
+        volume: 80,
+    }];
+    for (label, req) in [
+        ("5.1(side) 자르기", ExportRequest { path: surround.display().to_string(), ..request(Edit::Trim { start: 0.5, end: 3.5 }, command::OutputCodec::Vp9, None, false) }),
+        ("5.1(side) 구간 제거", ExportRequest { path: surround.display().to_string(), ..request(Edit::Cut { removed: vec![plan::Range::new(1.0, 2.0)] }, command::OutputCodec::Vp9, None, false) }),
+        ("5.1(side) + PiP 소리", mixed),
+    ] {
+        let out = run_export(&ff, export::prepare(&ff, &sinfo, &skf, &req, software).unwrap());
+        let layouts = stream_fields(&ff, &out, "a", "stream=codec_name,channel_layout");
+        assert_eq!(layouts, "channel_layout=5.1 channel_layout=5.1 codec_name=opus codec_name=opus", "{label}");
+        std::fs::remove_file(&out).unwrap();
+    }
+
+    // 10비트 from an 8-bit source: VP9 profile 2, H.265 Main 10.
+    for (codec, profile) in [(command::OutputCodec::Vp9, "Profile 2"), (command::OutputCodec::Hevc, "Main 10")] {
+        let out = export(&request(trim.clone(), codec, Some(360), true));
+        let fields = stream_fields(&ff, &out, "v:0", "stream=pix_fmt,profile");
+        assert!(fields.contains("pix_fmt=yuv420p10le") && fields.contains(&format!("profile={profile}")), "{codec:?}: {fields}");
+        std::fs::remove_file(&out).unwrap();
+    }
+
+    // 일괄 변환 to a VP9 WebM and an H.264 MP4.
+    let (queue, _jobs, rx) = {
+        let jobs = Arc::new(JobManager::default());
+        let (tx, rx) = mpsc::channel();
+        let queue = Queue::new(jobs.clone(), 2, move |e| {
+            let _ = tx.send(e);
+        });
+        (queue, jobs, rx)
+    };
+    let report = software();
+    let mut ids = Vec::new();
+    for (codec, container, suffix) in [(command::VideoCodec::Vp9, command::Container::Webm, "_vp9"), (command::VideoCodec::H264, command::Container::Mp4, "_h264")] {
+        let settings = convert_settings(codec, container, command::Resolution::Source, command::AudioChoice::CopyOrAac, false, None, None, suffix);
+        let queued = start_conversion(&ff, &queue, &report, &[clip.as_path()], settings);
+        assert!(queued.refused.is_empty(), "{:?}", queued.refused);
+        ids.push(queued.queued[0].id);
+    }
+    let s = wait_queue_of(&rx, "two conversions", |s| ids.iter().all(|id| item_of(s, *id).state.finished()));
+    for (id, codec, audio) in ids.iter().zip([("vp9", "opus"), ("h264", "aac")]).map(|(id, (c, a))| (id, c, a)) {
+        let item = item_of(&s, *id);
+        assert_eq!(item.state, ItemState::Done, "{:?}", item.error);
+        let out = PathBuf::from(&item.output);
+        let p = probe_out(&out);
+        assert_eq!((p.video.as_ref().unwrap().codec.as_str(), p.audio[0].codec.as_str()), (codec, audio));
+        assert!((p.duration - 6.0).abs() < 0.08);
+    }
+    queue.close();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The editor's 예상 크기 (panel foot): the same export over three stretches of its result — a
+/// trim with 화면 효과 and a frame rate cap, a cut whose middle stretch crosses a join, a short
+/// GIF tried whole — lands near the export's own size, and goes before a convert test. Without the
+/// crop a stretch would weigh about half more, without the cap a quarter, encoding a copied sound
+/// some percent: the tolerance is below those.
+#[test]
+#[ignore = "needs FFmpeg 6.0+ installed"]
+fn editor_estimate_is_close_to_the_size_the_export_makes() {
+    let ff = ffmpeg_or_panic();
+    assert!(ff.features.libx264 && ff.features.libx265, "needs x264 · x265");
+    let dir = temp_dir("export-estimate");
+    let scratch = dir.join("시험 인코딩");
+    let clip = dir.join("편집할 클립 01.mp4");
+    // The same busy picture throughout: any stretch stands for the whole, so what is left is whether
+    // a stretch is the export's own encode (crop, frame rate, sound) — how well three stretches
+    // follow changing content is estimate_is_close_to_the_size_the_conversion_makes's.
+    let vf = "noise=alls=16:allf=t";
+    let mut args = os_args(&[
+        "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
+        "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30:duration=90",
+        "-f", "lavfi", "-i", "sine=frequency=440:duration=90",
+        "-vf", vf, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "14", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-shortest",
+    ]);
+    args.push(clip.as_os_str().to_owned());
+    run_ok(&ff, &args);
+    let path = clip.display().to_string();
+    let (info, kf) = opened(&ff, &clip);
+    let jobs = Arc::new(JobManager::default());
+    let (estimator, rx) = estimator_in(&jobs, &scratch);
+    let request = |edit: Edit, codec: command::OutputCodec| ExportRequest {
+        path: path.clone(),
+        edit,
+        mode: ExportMode::Precise,
+        codec,
+        quality: command::Quality::Balanced,
+        effects: Default::default(),
+        frame_rate: None,
+        gif_short: None,
+        remove_audio: false,
+        video_short: None,
+        ten_bit: false,
+    };
+    let mut picture = request(Edit::Trim { start: 10.0, end: 80.0 }, command::OutputCodec::Hevc);
+    picture.effects.crop = Some(effects::Crop { x: 100, y: 30, width: 400, height: 300, ratio: None });
+    picture.effects.masks = vec![effects::Mask { x: 10, y: 10, width: 64, height: 64, start: 20.0, end: 30.0, kind: effects::MaskKind::Blur, strength: 50 }];
+    picture.frame_rate = Some(24);
+    let cut = request(Edit::Cut { removed: vec![plan::Range::new(20.0, 35.0), plan::Range::new(50.0, 60.0)] }, command::OutputCodec::Hevc);
+    let gif = ExportRequest { gif_short: Some(240), ..request(Edit::Trim { start: 40.0, end: 50.0 }, command::OutputCodec::Gif) };
+
+    // A convert test is running when the editor asks: the editor's goes first.
+    let report = encoders::run(&ff);
+    let choice = encoders::pick(&report, command::VideoCodec::Hevc, Some("libx265")).unwrap();
+    let settings = convert_settings(
+        command::VideoCodec::Hevc, command::Container::Mp4, command::Resolution::Source, command::AudioChoice::CopyOrAac, false, Some("libx265"), None, "_h265",
+    );
+    let convert_plan = || convert::prepare(&ff, &path, &info, &settings, &choice).unwrap();
+    let convert_key = estimate::key_for(&path, &convert_plan()).unwrap();
+    let convert_want = estimate::want_for(&path, convert_plan()).unwrap();
+    estimator.want(estimate::Asker::Convert, vec![Ok(convert_want)]);
+    wait_estimate(&rx, "convert test running", |ev| match ev {
+        estimate::EstimateEvent::Entry(e) if matches!(e.state, estimate::EstimateState::Running { .. }) => Some(()),
+        _ => None,
+    });
+
+    let mut measured = Vec::new();
+    for (label, req, whole, tolerance) in [("trim + effects + 24fps", &picture, false, 0.05), ("cut", &cut, false, 0.05), ("GIF 10 s", &gif, true, 0.02)] {
+        let samples = || export::prepare_samples(&ff, &info, &kf, req, &x265_only).unwrap();
+        let want = estimate::want_for_export(&path, samples()).unwrap();
+        let key = want.key.clone();
+        let snap = estimator.want(estimate::Asker::Editor, vec![Ok(want)]);
+        assert_eq!(snap.entries.len(), 1);
+        if !whole && req.effects.crop.is_some() {
+            // The first ask: the running convert test gave way (it waits again).
+            wait_estimate(&rx, "convert test gave way", |ev| match ev {
+                estimate::EstimateEvent::Entry(e) if e.key == convert_key && e.state == estimate::EstimateState::Waiting => Some(()),
+                _ => None,
+            });
+        }
+        let state = wait_estimate(&rx, label, |ev| match ev {
+            estimate::EstimateEvent::Entry(e) if e.key == key && matches!(e.state, estimate::EstimateState::Done { .. } | estimate::EstimateState::Failed { .. }) => Some(e.state.clone()),
+            _ => None,
+        });
+        assert_ne!(estimator.bytes(&path, &key), None);
+        let estimate::EstimateState::Done { bytes, low, high, whole: tried_whole, .. } = state else { panic!("{label}: {state:?}") };
+        assert_eq!(tried_whole, whole, "{label}");
+        let actual = exported_size(&ff, export::prepare(&ff, &info, &kf, req, x265_only).unwrap());
+        let error = bytes as f64 / actual as f64 - 1.0;
+        measured.push(format!("{label}: estimate {bytes} · actual {actual} ({:+.1} %) · stretches {low}–{high}", error * 100.0));
+        assert!(error.abs() < tolerance, "{label}: {bytes} vs {actual} ({:+.1} %)", error * 100.0);
+    }
+    eprintln!("{}", measured.join("\n"));
+    // Nothing more for the editor: the convert test, which gave way, is tried again and ends.
+    estimator.want(estimate::Asker::Editor, Vec::new());
+    let deadline = std::time::Instant::now() + Duration::from_secs(240);
+    while estimator.bytes(&path, &convert_key).is_none() {
+        assert!(std::time::Instant::now() < deadline, "the convert test never ended");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(jobs.wait_idle(Duration::from_secs(10)));
+    assert!(files_in(&scratch).is_empty(), "no test file left: {:?}", files_in(&scratch));
+    estimator.close();
+    estimate::clean(&scratch);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -2297,7 +2593,7 @@ fn twenty_conversions_through_cancels_and_failures_end_right_and_leave_nothing()
             Ok(estimate::want_for(&path, convert::prepare(&ff, &path, &info, &to_folder, &x265).unwrap()).unwrap())
         })
         .collect();
-    estimator.want(wants);
+    estimator.want(estimate::Asker::Convert, wants);
     let first = listed[0].display().to_string();
     wait_estimate(&est_rx, "first test encode", |ev| match ev {
         estimate::EstimateEvent::Entry(e) if e.path == first && matches!(e.state, estimate::EstimateState::Running { percent } if percent > 0.0) => Some(()),
@@ -2644,6 +2940,8 @@ fn export_with_effects(
         frame_rate: None,
         gif_short: None,
         remove_audio: false,
+        video_short: None,
+        ten_bit: false,
     };
     let prepared = export::prepare(ff, &info, &kf, &req, report).unwrap();
     let summary = prepared.summary().clone();
@@ -3700,6 +3998,8 @@ fn export_request(source: &Path, edit: Edit, codec: command::OutputCodec, qualit
         frame_rate,
         gif_short,
         remove_audio: false,
+        video_short: None,
+        ten_bit: false,
     }
 }
 
@@ -4140,6 +4440,8 @@ fn remove_audio_leaves_a_result_without_sound() {
                 frame_rate: None,
                 gif_short: None,
                 remove_audio,
+                video_short: None,
+                ten_bit: false,
             };
             let prepared = export::prepare(&ff, &info, &kf, &req, x265_only).unwrap();
             assert_eq!(prepared.summary().audio == command::AudioPlan::None, remove_audio, "{label}");
