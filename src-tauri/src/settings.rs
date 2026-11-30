@@ -39,6 +39,13 @@ pub struct Settings {
     /// preset follows it ([`crate::presets::rename`] · [`crate::presets::delete`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quick_convert_preset: Option<String>,
+    /// 업데이트 확인: ask GitHub for the latest release when the app starts. None: on (the default,
+    /// PRIVACY.md); false: only when the user presses 지금 확인 on the settings screen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub update_check: Option<bool>,
+    /// The release version the user chose to skip ("1.2.1"): no notice for it, a newer one shows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skipped_update: Option<String>,
     /// 간편 · 고급 last picked in the editor's 내보내기 tab and on the 일괄 변환 screen: "simple" ·
     /// "advanced" (kept as written; anything else reads as 간편 — [`panel_modes`]).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -158,6 +165,37 @@ pub fn set_panel_mode(settings: &mut Settings, screen: crate::presets::PresetKin
         crate::presets::PresetKind::Export => settings.export_panel = value,
         crate::presets::PresetKind::Convert => settings.convert_panel = value,
     }
+}
+
+/// What the update check needs to know (the check itself is the UI's: one GitHub request,
+/// `src/features/update/`): this app's version and the user's two choices.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateSettings {
+    /// This app's version ("1.2.0", tauri.conf.json).
+    pub current: String,
+    /// Check when the app starts.
+    pub auto: bool,
+    /// The version skipped with 이 버전 건너뛰기.
+    pub skipped: Option<String>,
+}
+
+pub fn update_settings(settings: &Settings, current: &str) -> UpdateSettings {
+    UpdateSettings {
+        current: current.to_string(),
+        auto: settings.update_check.unwrap_or(true),
+        skipped: settings.skipped_update.clone().filter(|v| !v.trim().is_empty()),
+    }
+}
+
+/// 켤 때 새 버전 확인 on / off (off is saved as false; on removes the key — the default).
+pub fn set_update_check(settings: &mut Settings, auto: bool) {
+    settings.update_check = if auto { None } else { Some(false) };
+}
+
+/// 이 버전 건너뛰기 (None: show every newer version again).
+pub fn set_skipped_update(settings: &mut Settings, version: Option<&str>) {
+    settings.skipped_update = version.map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
 }
 
 /// The app's language. The UI holds the dictionaries; Rust needs it only for the native quit dialog.
@@ -562,6 +600,37 @@ mod tests {
         // A failed change saves nothing.
         assert!(update(&file, |_| Err(Msg::PresetNameEmpty)).is_err());
         assert_eq!(on_disk(&file)["convertPanel"].as_str(), Some("advanced"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The check is on unless turned off; a skipped version is kept until another is skipped or
+    /// the skip is cleared; the rest of the file stays.
+    #[test]
+    fn update_choices_are_saved() {
+        let dir = temp_dir("업데이트");
+        let file = dir.join(FILE_NAME);
+        std::fs::write(&file, r#"{"language":"ko","quickConvertPreset":"공유용"}"#).unwrap();
+        let first = update_settings(&load(&file).settings, "1.2.0");
+        assert_eq!(first, UpdateSettings { current: "1.2.0".into(), auto: true, skipped: None }, "on the first time");
+        update(&file, |s| {
+            set_update_check(s, false);
+            set_skipped_update(s, Some(" 1.2.1 "));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!((on_disk(&file)["updateCheck"].as_bool(), on_disk(&file)["skippedUpdate"].as_str()), (Some(false), Some("1.2.1")));
+        assert_eq!(update_settings(&load(&file).settings, "1.2.0"), UpdateSettings { current: "1.2.0".into(), auto: false, skipped: Some("1.2.1".into()) });
+        update(&file, |s| {
+            set_update_check(s, true);
+            set_skipped_update(s, None);
+            Ok(())
+        })
+        .unwrap();
+        let back = on_disk(&file);
+        assert!(back.get("updateCheck").is_none() && back.get("skippedUpdate").is_none(), "the defaults leave no key: {back}");
+        assert_eq!((back["language"].as_str(), back["quickConvertPreset"].as_str()), (Some("ko"), Some("공유용")));
+        let blank = Settings { skipped_update: Some("  ".into()), ..Settings::default() };
+        assert_eq!(update_settings(&blank, "1.2.0").skipped, None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

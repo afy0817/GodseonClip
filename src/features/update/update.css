@@ -1,0 +1,124 @@
+/* 업데이트 확인: the settings screen's card (a `.st-card` like its neighbours), the dot on the
+   header's settings button, and the notice that floats over the screen (lighter surface + layered
+   shadow, square — src/styles.css `--overlay-*`). */
+
+.up-card .st-card-text h2 {
+  overflow-wrap: anywhere;
+}
+
+.up-card .st-card-text p {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.up-card.new .st-card-text h2 {
+  color: var(--orange);
+}
+
+.up-card.bad .st-card-text p {
+  color: var(--orange);
+}
+
+.up-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.up-auto {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.up-auto input {
+  flex: none;
+  margin: 3px 0 0;
+}
+
+.up-auto > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.up-auto b {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.up-auto span span {
+  color: var(--dim);
+  font-size: 12px;
+}
+
+.up-help {
+  border-top: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 12px;
+}
+
+/* The header's settings button: a newer release waits. */
+.ed-settings-btn {
+  position: relative;
+}
+
+.ed-update-dot {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 7px;
+  height: 7px;
+  background: var(--orange);
+}
+
+.up-notice {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 50;
+  width: 400px;
+  max-width: calc(100vw - 32px);
+  background: var(--overlay-bg);
+  border: 1px solid var(--overlay-line);
+  box-shadow: var(--overlay-shadow);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.up-notice-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px var(--pad-x);
+  background: var(--title-bg);
+  border-bottom: 1px solid var(--title-line);
+}
+
+.up-notice-head b {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.up-notice p {
+  margin: 0;
+  padding: 10px var(--pad-x) 0;
+  color: var(--text-2);
+}
+
+.up-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px var(--pad-x);
+}

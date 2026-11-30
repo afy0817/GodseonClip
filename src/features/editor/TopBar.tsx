@@ -7,6 +7,7 @@ import { useT } from "../../lib/i18n/I18n";
 import { NotifyButton } from "../notify/Notify";
 import type { EditorMode } from "./exportOptions";
 import { LogoIcon, QueueIcon, SlidersIcon } from "./icons";
+import { usePendingUpdate } from "../update/Update";
 
 /** The header's work kinds: the editor's two modes and 일괄 변환. */
 export type WorkKind = EditorMode | "convert";
@@ -29,9 +30,11 @@ interface Props {
   children?: ReactNode;
 }
 
+// A newer GodseonClip release (Update.tsx) puts a dot on the settings button.
 export function TopBar({ kind, onKind, queueCount, queueCurrent, settingsCurrent = false, onOpenQueue, onOpenSettings, left, children }: Props) {
   const t = useT();
   const w = t.topBar;
+  const update = usePendingUpdate();
   return (
     <header className="ed-top">
       <div className="ed-top-left">
@@ -82,12 +85,13 @@ export function TopBar({ kind, onKind, queueCount, queueCurrent, settingsCurrent
         <button
           type="button"
           className="ed-btn icon ed-settings-btn"
-          aria-label={w.settings}
+          aria-label={update ? `${w.settings} · ${t.update.settingsDot}` : w.settings}
           aria-current={settingsCurrent ? "page" : undefined}
-          title={w.settingsTitle}
+          title={update ? `${w.settingsTitle} · ${t.update.settingsDot}` : w.settingsTitle}
           onClick={onOpenSettings}
         >
           <SlidersIcon />
+          {update && <span className="ed-update-dot" aria-hidden="true" />}
         </button>
       </div>
     </header>

@@ -29,6 +29,7 @@ import {
 } from "./setupView";
 import "../editor/editor.css";
 import "./setup.css";
+import { UpdateCard } from "../update/Update";
 
 interface Props {
   /** False while another screen covers this one. */
@@ -144,6 +145,8 @@ export function SetupScreen(props: Props) {
           </div>
           <LanguagePicker />
         </div>
+
+        <UpdateCard />
 
         {status.state === "ready" && info ? (
           <section className="st-card st-found" aria-label={w.statusLabel}>

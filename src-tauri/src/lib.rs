@@ -539,6 +539,48 @@ async fn delete_preset(app: AppHandle, kind: presets::PresetKind, name: String) 
     change_presets(app, move |s| presets::delete(s, kind, &name)).await
 }
 
+/// 업데이트 확인 (설정 화면 · 켤 때): this app's version, whether to check at start, the skipped
+/// version. The check itself is one GitHub request from the UI (`src/features/update/`).
+#[tauri::command]
+async fn update_settings(app: AppHandle) -> Result<settings::UpdateSettings, Msg> {
+    let current = app.package_info().version.to_string();
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let _one_at_a_time = state.settings_io.lock().unwrap();
+        let saved = settings_file(&app).map(|f| settings::load(&f).settings).unwrap_or_default();
+        settings::update_settings(&saved, &current)
+    })
+    .await
+}
+
+/// Changes the update choices (켤 때 확인 · 이 버전 건너뛰기) and gives them back as saved.
+async fn change_update(app: AppHandle, change: impl FnOnce(&mut settings::Settings) + Send + 'static) -> Result<settings::UpdateSettings, Msg> {
+    let current = app.package_info().version.to_string();
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let _one_at_a_time = state.settings_io.lock().unwrap();
+        let file = settings_file(&app).ok_or(Msg::NoConfigFolder)?;
+        settings::update(&file, |s| {
+            change(s);
+            Ok(())
+        })
+        .map(|s| settings::update_settings(&s, &current))
+    })
+    .await?
+}
+
+/// 켤 때 새 버전 확인 on / off.
+#[tauri::command]
+async fn set_update_check(app: AppHandle, auto: bool) -> Result<settings::UpdateSettings, Msg> {
+    change_update(app, move |s| settings::set_update_check(s, auto)).await
+}
+
+/// 이 버전 건너뛰기 (None: clear the skip).
+#[tauri::command]
+async fn skip_update(app: AppHandle, version: Option<String>) -> Result<settings::UpdateSettings, Msg> {
+    change_update(app, move |s| settings::set_skipped_update(s, version.as_deref())).await
+}
+
 /// Makes the 일괄 변환 preset `name` the 대표 프리셋 (★, what 우클릭 → GodseonClip으로 변환 uses);
 /// None: none. The list as saved.
 #[tauri::command]
@@ -1092,6 +1134,9 @@ pub fn run() {
             set_panel_mode,
             set_quick_preset,
             take_quick_converts,
+            update_settings,
+            set_update_check,
+            skip_update,
             main_ui_ready,
             close_quick_window,
             quick_open_main,

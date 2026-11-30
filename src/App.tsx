@@ -16,6 +16,7 @@ import { activeCount } from "./features/queue/queueView";
 import { QueueScreen } from "./features/queue/QueueScreen";
 import { NotifyProvider } from "./features/notify/Notify";
 import { useQuickList } from "./features/quick/useQuickList";
+import { UpdateProvider } from "./features/update/Update";
 import { SetupScreen } from "./features/setup/SetupScreen";
 import type { FfmpegActions } from "./features/setup/setupView";
 import { api, toMsg, type LocateResult, type PlatformInfo } from "./lib/ipc";
@@ -113,6 +114,7 @@ export default function App() {
   };
 
   return (
+    <UpdateProvider>
     <NotifyProvider queue={queue} openQueue={openQueue}>
       <div hidden={view !== "editor"}>
         <EditorScreen
@@ -158,5 +160,6 @@ export default function App() {
         <DiagnosticsScreen platform={platform} locate={locate} locating={locating} onOpenSetup={() => setView("setup")} />
       </div>
     </NotifyProvider>
+    </UpdateProvider>
   );
 }
