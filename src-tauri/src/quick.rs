@@ -276,10 +276,14 @@ mod tests {
         assert_eq!(args(&["/Applications/GodseonClip.app/Contents/MacOS/godseon-clip"]), Vec::<String>::new(), "a plain start");
         assert_eq!(args(&["GodseonClip.exe", "/영상/제주 여행.mp4"]), Vec::<String>::new(), "no flag, no files");
         assert_eq!(args(&["GodseonClip.exe", "--convert"]), Vec::<String>::new());
+        // Relative paths are joined to the start's folder with the OS's own separator (Windows: `\`);
+        // a path from the root stays as it is.
+        let joined = |p: &str| cwd.join(p).to_string_lossy().into_owned();
         assert_eq!(
             args(&["GodseonClip.exe", "-psn_0_12345", "--convert", "/영상/제주 여행.mp4", "", "클립 01.MOV", "--convert", "하위/b.mkv"]),
-            ["/영상/제주 여행.mp4", "/Users/나/내 영상/클립 01.MOV", "/Users/나/내 영상/하위/b.mkv"]
+            [joined("/영상/제주 여행.mp4"), joined("클립 01.MOV"), joined("하위/b.mkv")]
         );
+        assert_eq!(joined("/영상/제주 여행.mp4"), "/영상/제주 여행.mp4");
         // `%1` of the registry entry comes as one argument, spaces and all (the OS takes the quotes off).
         let first = PathBuf::from("/").join("C 드라이브").join("내 영상").join("여행 01.mp4");
         assert_eq!(paths_from_args(["x", "--convert", first.to_str().unwrap()], cwd), [first.to_string_lossy()]);
