@@ -110,6 +110,29 @@
   overflow-wrap: anywhere;
 }
 
+/* 우클릭 변환 without a 대표 프리셋: what came, how to pick one, the way to 고급. */
+.cv-quick > div:first-child {
+  min-width: 0;
+}
+
+.cv-quick b {
+  display: block;
+  font-weight: 600;
+}
+
+.cv-quick p {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.cv-quick-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 /* ---------------------------------------------------------------- list */
 
 .cv-head {

@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window",
-  "windows": ["main"],
+  "description": "Capability for the main window and the small 변환 창 of 우클릭 변환",
+  "windows": ["main", "quick"],
   "permissions": [
     "core:default",
     "opener:default",

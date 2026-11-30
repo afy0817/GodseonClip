@@ -17,8 +17,11 @@ import {
   exportPresetOf,
   matching,
   MAX_PRESETS,
+  optionLabel,
+  quickNote,
   sameConvert,
   sameExport,
+  starButton,
 } from "./presetView.ts";
 
 const gif: ExportPreset = { mode: "precise", codec: "gif", quality: "small", frameRate: null, gifRate: 10, gifShort: 240, removeAudio: false, videoShort: null, tenBit: false };
@@ -81,7 +84,23 @@ test("a typed name: refused, new, or over a preset (as presets.rs)", () => {
   assert.equal(checkName(ko, full, "다른 이름", "프리셋 3").problem, null, "a rename adds nothing");
 });
 
+test("the ★ stars the preset on screen and unstars the 대표", () => {
+  assert.deepEqual(starButton(null, null), { pressed: false, disabled: true, next: null }, "직접 설정: nothing to star");
+  assert.deepEqual(starButton(null, "공유용"), { pressed: false, disabled: true, next: null });
+  assert.deepEqual(starButton("보관용", null), { pressed: false, disabled: false, next: "보관용" });
+  assert.deepEqual(starButton("보관용", "공유용"), { pressed: false, disabled: false, next: "보관용" }, "another becomes the 대표");
+  assert.deepEqual(starButton("공유용", "공유용"), { pressed: true, disabled: false, next: null }, "a click unstars it");
+  assert.equal(optionLabel(ko, "공유용", "공유용"), "★ 공유용");
+  assert.equal(optionLabel(ko, "보관용", "공유용"), "보관용");
+  assert.equal(optionLabel(ko, "보관용", null), "보관용");
+  assert.equal(quickNote(ko, 0, null), null, "no preset saved: the bar's own help");
+  assert.equal(quickNote(ko, 2, null), ko.quick.noStarNote);
+  assert.match(quickNote(ko, 2, "공유용") ?? "", /^★ 대표 ‘공유용’ — /);
+});
+
 test("English", () => {
   assert.equal(checkName(en, [named("Share", gif)], "Share", "Old").problem, "A preset named “Share” already exists.");
   assert.equal(en.presets.overwriteNote("Share"), "Replaces the “Share” preset with these settings.");
+  assert.match(quickNote(en, 1, "Share") ?? "", /^★ “Share” — right-click videos/);
+  assert.equal(optionLabel(en, "Share", "Share"), "★ Share");
 });

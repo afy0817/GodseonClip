@@ -162,6 +162,10 @@ pub enum Msg {
     PresetNameTaken { name: String },
     PresetNotFound { name: String },
     PresetLimit { max: usize },
+
+    // 우클릭 변환 (quick.rs)
+    /// Left out: already in the 대표 프리셋's codec, and the preset skips those (같은 코덱 건너뛰기).
+    AlreadyInCodec { codec: VideoCodec },
 }
 
 impl Msg {

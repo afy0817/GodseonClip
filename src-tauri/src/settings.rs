@@ -34,6 +34,11 @@ pub struct Settings {
     /// 설정 프리셋, as written ([`crate::presets`] reads them; one it cannot read stays as it is).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub presets: Vec<serde_json::Value>,
+    /// 대표 프리셋: the name of the 일괄 변환 preset (★) that a file sent from Explorer · Finder
+    /// (우클릭 → GodseonClip으로 변환, [`crate::quick`]) is converted with. Renaming or deleting that
+    /// preset follows it ([`crate::presets::rename`] · [`crate::presets::delete`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quick_convert_preset: Option<String>,
     /// 간편 · 고급 last picked in the editor's 내보내기 tab and on the 일괄 변환 screen: "simple" ·
     /// "advanced" (kept as written; anything else reads as 간편 — [`panel_modes`]).
     #[serde(skip_serializing_if = "Option::is_none")]

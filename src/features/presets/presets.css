@@ -73,6 +73,25 @@
   color: var(--orange);
 }
 
+/* ★ 대표 프리셋 (일괄 변환): a square cell between the select and 저장…, filled orange when on. */
+.pr-row > .pr-star {
+  width: var(--control-h);
+  padding: 0;
+  justify-content: center;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.pr-row > .pr-star.on {
+  color: var(--orange);
+  background: var(--orange-bg);
+  border-color: var(--orange-line);
+}
+
+.pr-quick {
+  overflow-wrap: anywhere;
+}
+
 .pr .error {
   margin: 0;
 }

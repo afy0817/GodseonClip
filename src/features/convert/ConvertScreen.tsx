@@ -3,7 +3,7 @@
 // files, plans and names every conversion (convert.rs); this screen only says what to do.
 
 import { open } from "@tauri-apps/plugin-dialog";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../lib/i18n/I18n";
 import { say } from "../../lib/i18n/text";
 import { api, type ConvertQueued, type FfmpegInfo, type Msg, type QueueItem, toMsg } from "../../lib/ipc";
@@ -68,6 +68,8 @@ interface Props {
   active: boolean;
   ffmpeg: FfmpegState & { info: FfmpegInfo | null };
   queue: QueueState;
+  /** 우클릭 변환 without a 대표 프리셋 (QuickConvert.tsx): files to list, a new id each time. */
+  incoming: { id: number; paths: string[] } | null;
   onKind: (k: WorkKind) => void;
   onOpenQueue: () => void;
   onOpenSettings: () => void;
@@ -75,7 +77,7 @@ interface Props {
 
 const CONTAINER_LABELS = { mp4: "MP4", mkv: "MKV", mov: "MOV", webm: "WebM" } as const;
 
-export function ConvertScreen({ active, ffmpeg, queue, onKind, onOpenQueue, onOpenSettings }: Props) {
+export function ConvertScreen({ active, ffmpeg, queue, incoming, onKind, onOpenQueue, onOpenSettings }: Props) {
   const t = useT();
   const w = t.convertScreen;
   const list = useConvertList();
@@ -88,6 +90,17 @@ export function ConvertScreen({ active, ffmpeg, queue, onKind, onOpenQueue, onOp
   const presets = usePresets("convert");
   const [panelMode, setPanelMode] = usePanelMode("convert");
   const set = (patch: Partial<ConvertChoice>) => setChoice((c) => ({ ...c, ...patch }));
+  // How many files a right-click sent without a 대표 프리셋 (the note over the list until closed);
+  // listed once FFmpeg is found (each row is read with ffprobe).
+  const [quickListed, setQuickListed] = useState<number | null>(null);
+  const listedId = useRef(0);
+  const addList = list.add;
+  useEffect(() => {
+    if (!incoming || !ffmpeg.ready || incoming.id === listedId.current) return;
+    listedId.current = incoming.id;
+    void addList(incoming.paths);
+    setQuickListed(incoming.paths.length);
+  }, [incoming, ffmpeg.ready, addList]);
 
   // A picked encoder that a new test no longer lists goes back to "자동".
   useEffect(() => {
@@ -200,6 +213,25 @@ export function ConvertScreen({ active, ffmpeg, queue, onKind, onOpenQueue, onOp
               <button type="button" className="link small" onClick={list.dismissNotices}>
                 {w.close}
               </button>
+            </div>
+          )}
+
+          {quickListed !== null && (
+            <div className="cv-notices cv-quick" role="status">
+              <div>
+                <b>{t.quick.listed(quickListed)}</b>
+                <p>{t.quick.listedWhy}</p>
+              </div>
+              <div className="cv-quick-actions">
+                {panelMode === "simple" && (
+                  <button type="button" className="ed-btn" onClick={() => setPanelMode("advanced")}>
+                    {t.quick.toAdvanced}
+                  </button>
+                )}
+                <button type="button" className="link small" onClick={() => setQuickListed(null)}>
+                  {w.close}
+                </button>
+              </div>
             </div>
           )}
 
@@ -343,7 +375,7 @@ export function ConvertScreen({ active, ffmpeg, queue, onKind, onOpenQueue, onOp
             />
           ) : (
             <>
-          <PresetBar id="cv-preset" presets={presets} current={convertPresetOf(choice)} same={sameConvert} onApply={(p) => setChoice(convertChoiceOf(p))} />
+          <PresetBar id="cv-preset" presets={presets} current={convertPresetOf(choice)} same={sameConvert} onApply={(p) => setChoice(convertChoiceOf(p))} starrable />
 
           <div className="ed-group" role="group" aria-label={w.outputCodec}>
             <span className="ed-label">{w.outputCodec}</span>

@@ -4,6 +4,9 @@ import type { Messages } from "./ko.ts";
 import { plural } from "./text.ts";
 import type { MsgTexts } from "./text.ts";
 
+/** Codec names in sentences (the same as format.ts `codecLabel` — this file imports nothing at run time). */
+const CODEC = { h264: "H.264", hevc: "H.265", av1: "AV1", vp9: "VP9", gif: "GIF" } as const;
+
 const msg: MsgTexts = {
   raw: (m) => m.text,
   // Files
@@ -131,6 +134,8 @@ const msg: MsgTexts = {
   presetNameTaken: (m) => `A preset named “${m.name}” already exists.`,
   presetNotFound: (m) => `There's no preset named “${m.name}”.`,
   presetLimit: (m) => `You can keep up to ${m.max} presets. Delete one you don't use.`,
+  // Right-click convert
+  alreadyInCodec: (m) => `Skipped: already ${CODEC[m.codec]} (the preset skips files already in the output codec).`,
 };
 
 export const en: Messages = {
@@ -738,6 +743,40 @@ export const en: Messages = {
     deleteDo: "Delete",
     cancel: "Cancel",
     name: "Preset name",
+  },
+  quick: {
+    star: "Make this the starred preset",
+    unstar: "Unstar this preset",
+    starred: (name) => `★ ${name}`,
+    starNote: (name) => `★ “${name}” — right-click videos in Explorer or the Finder and choose “Convert with GodseonClip” to convert them with these settings at once.`,
+    noStarNote: "Star a preset (★) to convert videos right away from Explorer or the Finder: right-click → “Convert with GodseonClip”.",
+    listed: (n) => (n === 1 ? "Added the right-clicked file to the list." : `Added the ${n} right-clicked files to the list.`),
+    listedWhy:
+      "There's no starred preset, so nothing was converted yet. In Advanced → Preset, star (★) a saved batch-convert preset, and from then on a right-click sends files straight to the queue.",
+    toAdvanced: "Choose in Advanced",
+  },
+  quickWindow: {
+    starting: "Getting ready…",
+    startingWhy: "Finding FFmpeg and reading the files. The first time, the encoder check can take a few seconds.",
+    converting: (ended, total) => `Converting · ${ended}/${total}`,
+    preset: (name) => `Starred preset “${name}”`,
+    allDone: (n) => (n === 1 ? "Converted" : `Converted ${n} files`),
+    doneSome: (ok, bad, canceled) => [`${ok} done`, ...(bad > 0 ? [`${bad} failed`] : []), ...(canceled > 0 ? [`${canceled} canceled`] : [])].join(" · "),
+    nothingDone: "Nothing was converted",
+    noPreset: "No starred preset",
+    noPresetWhy: "In Batch convert → Advanced → Preset, save your settings and star them (★): a right-click then converts right away.",
+    noPresetRow: "Not converted: no starred preset",
+    failed: "Couldn't start converting",
+    waiting: "Waiting",
+    canceling: "Canceling…",
+    canceled: "Canceled",
+    done: (name, size) => (size ? `→ ${name} · ${size}` : `→ ${name}`),
+    cancel: "Cancel",
+    reveal: "Show in Folder",
+    toList: "Open in Batch convert",
+    openApp: "Open GodseonClip",
+    close: "Close",
+    ok: "OK",
   },
   exportSize: {
     label: "Size",

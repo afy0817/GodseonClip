@@ -12,6 +12,8 @@
   "app": {
     "windows": [
       {
+        "label": "main",
+        "visible": false,
         "title": "GodseonClip",
         "width": 1200,
         "height": 860,
@@ -37,6 +39,12 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "macOS": {
+      "files": {
+        "Resources/en.lproj/ServicesMenu.strings": "macos/en.lproj/ServicesMenu.strings",
+        "Resources/ko.lproj/ServicesMenu.strings": "macos/ko.lproj/ServicesMenu.strings"
+      }
+    }
   }
 }

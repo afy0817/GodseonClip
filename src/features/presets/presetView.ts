@@ -97,3 +97,32 @@ export function checkName<T>(t: Messages, presets: Named<T>[], typed: string, re
   if (!taken && presets.length >= MAX_PRESETS) return refuse({ code: "presetLimit", max: MAX_PRESETS });
   return { problem: null, overwrites: taken };
 }
+
+// ---------------------------------------------------------------------------------------------
+// 대표 프리셋 (★, 일괄 변환 presets): what 우클릭 → GodseonClip으로 변환 converts with (quick.rs)
+
+export interface StarButton {
+  /** The preset on screen is the 대표. */
+  pressed: boolean;
+  /** Nothing to star: the settings on screen are no saved preset. */
+  disabled: boolean;
+  /** What a click makes the 대표 (null: none). */
+  next: string | null;
+}
+
+/** The ★ next to the preset select: stars the preset on screen, or unstars it when it is the 대표. */
+export function starButton(shown: string | null, quick: string | null): StarButton {
+  const pressed = shown !== null && shown === quick;
+  return { pressed, disabled: shown === null, next: pressed ? null : shown };
+}
+
+/** A preset in the select: the 대표 with its ★. */
+export function optionLabel(t: Messages, name: string, quick: string | null): string {
+  return name === quick ? t.quick.starred(name) : name;
+}
+
+/** The line under the 일괄 변환 preset bar: which preset a right-click uses, or how to pick one; null with no preset saved. */
+export function quickNote(t: Messages, count: number, quick: string | null): string | null {
+  if (quick !== null) return t.quick.starNote(quick);
+  return count > 0 ? t.quick.noStarNote : null;
+}

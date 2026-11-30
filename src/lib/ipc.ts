@@ -125,7 +125,9 @@ export type Msg =
   | { code: "presetNameTooLong"; max: number }
   | { code: "presetNameTaken"; name: string }
   | { code: "presetNotFound"; name: string }
-  | { code: "presetLimit"; max: number };
+  | { code: "presetLimit"; max: number }
+  // 우클릭 변환 (quick.rs)
+  | { code: "alreadyInCodec"; codec: VideoCodec };
 
 export type MsgCode = Msg["code"];
 export type MsgOf<C extends MsgCode> = Extract<Msg, { code: C }>;
@@ -527,6 +529,16 @@ export interface ConvertQueued {
   refused: { path: string; error: Msg }[];
 }
 
+/**
+ * quick::QuickConvert — what became of files sent from Explorer · Finder (우클릭 → GodseonClip으로
+ * 변환). atLaunch: the app was started for them.
+ */
+export type QuickConvert =
+  /** Converted with the 대표 프리셋 `preset` (as 변환 시작 does). notices: what the folder scan said. */
+  | ({ kind: "queued"; preset: string; atLaunch: boolean; notices: Msg[] } & ConvertQueued)
+  /** No 대표 프리셋: these go on the 일괄 변환 list. */
+  | { kind: "listed"; atLaunch: boolean; paths: string[] };
+
 /** estimate::EstimateState — one file's 예상 크기 with the settings asked for. */
 export type EstimateState =
   | { state: "waiting" }
@@ -734,6 +746,8 @@ export interface Named<T> {
 export interface PresetList {
   export: Named<ExportPreset>[];
   convert: Named<ConvertPreset>[];
+  /** The 대표 프리셋 (★): one of `convert`, what 우클릭 → GodseonClip으로 변환 uses; null: none. */
+  quickConvert: string | null;
 }
 
 export const api = {
@@ -785,6 +799,24 @@ export const api = {
   saveConvertPreset: (name: string, settings: ConvertPreset) => invoke<PresetList>("save_convert_preset", { name, settings }),
   renamePreset: (kind: PresetKind, from: string, to: string) => invoke<PresetList>("rename_preset", { kind, from, to }),
   deletePreset: (kind: PresetKind, name: string) => invoke<PresetList>("delete_preset", { kind, name }),
+  /** Makes the 일괄 변환 preset `name` the 대표 프리셋 (★); null: none. */
+  setQuickPreset: (name: string | null) => invoke<PresetList>("set_quick_preset", { name }),
+  /**
+   * The small 변환 창: files sent from Explorer · Finder since the last call, done with — queued with
+   * the 대표 프리셋, or given back (no 대표). null: none came. Finds FFmpeg first when the app was
+   * started for them. Called when the window opens and on each quick-convert.
+   */
+  takeQuickConverts: () => invoke<QuickConvert | null>("take_quick_converts"),
+  /** The main window's UI rendered: it shows (it starts hidden), unless the app was started for the small 변환 창. */
+  mainUiReady: () => invoke<void>("main_ui_ready"),
+  /** 확인 · 닫기 of the small 변환 창 (what still runs of it is canceled; an app started for it ends). */
+  closeQuickWindow: () => invoke<void>("close_quick_window"),
+  /** The small 변환 창's "GodseonClip 열기": the main window, the small one closed. */
+  quickOpenMain: () => invoke<void>("quick_open_main"),
+  /** The small 변환 창's "일괄 변환에서 열기": these files for the main window's 일괄 변환 list. */
+  quickToConvertList: (paths: string[]) => invoke<void>("quick_to_convert_list", { paths }),
+  /** The main window: the files "일괄 변환에서 열기" handed over since the last call. */
+  takeQuickList: () => invoke<string[]>("take_quick_list"),
   /** 간편 · 고급 as last picked (간편 the first time). */
   panelModes: () => invoke<PanelModes>("panel_modes"),
   /** Remembers 간편 · 고급 for the next start. */
@@ -824,6 +856,12 @@ export const onQueueProgress = (cb: (p: ItemProgress) => void): Promise<Unlisten
 /** One file's 예상 크기 changed (drop it when its key is not the one asked for last). */
 export const onEstimateChanged = (cb: (e: EstimateEntry) => void): Promise<UnlistenFn> =>
   listen<EstimateEntry>("estimate-changed", (e) => cb(e.payload));
+
+/** Files came from Explorer · Finder (우클릭 → GodseonClip으로 변환): the small 변환 창 takes them (api.takeQuickConverts). */
+export const onQuickConvert = (cb: () => void): Promise<UnlistenFn> => listen("quick-convert", () => cb());
+
+/** The small 변환 창 handed files to the 일괄 변환 list: the main window takes them (api.takeQuickList). */
+export const onQuickList = (cb: () => void): Promise<UnlistenFn> => listen("quick-list", () => cb());
 
 /** The 작업 큐 started (true) or finished (false) running items: test encodes pause meanwhile. */
 export const onEstimatePaused = (cb: (paused: boolean) => void): Promise<UnlistenFn> =>

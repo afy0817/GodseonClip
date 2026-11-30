@@ -6,6 +6,10 @@
 //! In the file each preset is `{"kind": "export" | "convert", "name": …, "settings": {…}}`, in the
 //! order saved (saving over a name keeps its place). One this version cannot read (written by a
 //! newer one) is left out of the list but kept in the file as it is.
+//!
+//! One 일괄 변환 preset can be the 대표 프리셋 (★, `quickConvertPreset` in the file): what a file sent
+//! from Explorer · Finder is converted with ([`crate::quick`]). It is kept by name, so renaming that
+//! preset renames the 대표 and deleting it leaves none.
 
 use crate::command::{self, AudioChoice, Container, OutputCodec, Quality, Resolution, VideoCodec};
 use crate::export::ExportMode;
@@ -76,9 +80,12 @@ pub struct Named<T> {
 
 /// What the UI lists, per kind in the order saved.
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PresetList {
     pub export: Vec<Named<ExportPreset>>,
     pub convert: Vec<Named<ConvertPreset>>,
+    /// The 대표 프리셋 (one of `convert`); None: none, or the one named is not readable here.
+    pub quick_convert: Option<String>,
 }
 
 /// One preset as the file holds it.
@@ -110,7 +117,30 @@ pub fn list(settings: &Settings) -> PresetList {
             }
         }
     }
+    out.quick_convert = settings.quick_convert_preset.clone().filter(|n| out.convert.iter().any(|p| &p.name == n));
     out
+}
+
+/// The 대표 프리셋 and its settings; None when none is set or the one named is not readable here.
+pub fn quick_convert(settings: &Settings) -> Option<Named<ConvertPreset>> {
+    let name = settings.quick_convert_preset.as_deref()?;
+    list(settings).convert.into_iter().find(|p| p.name == name)
+}
+
+/// Makes the 일괄 변환 preset `name` the 대표 프리셋 (the one before it no longer is); None: none.
+pub fn set_quick_convert(settings: &mut Settings, name: Option<&str>) -> Result<(), Msg> {
+    if let Some(name) = name {
+        if !list(settings).convert.iter().any(|p| p.name == name) {
+            return Err(Msg::PresetNotFound { name: name.to_string() });
+        }
+    }
+    settings.quick_convert_preset = name.map(str::to_string);
+    Ok(())
+}
+
+/// The 대표 프리셋 is the 일괄 변환 preset `name`.
+fn is_quick(settings: &Settings, kind: PresetKind, name: &str) -> bool {
+    kind == PresetKind::Convert && settings.quick_convert_preset.as_deref() == Some(name)
 }
 
 /// The name as saved: control characters as spaces, trimmed, 1–[`MAX_NAME_CHARS`] characters.
@@ -200,6 +230,9 @@ pub fn rename(settings: &mut Settings, kind: PresetKind, from: &str, to: &str) -
     if position(settings, kind, &to).is_some() {
         return Err(Msg::PresetNameTaken { name: to });
     }
+    if is_quick(settings, kind, from) {
+        settings.quick_convert_preset = Some(to.clone());
+    }
     if let Some(obj) = settings.presets[i].as_object_mut() {
         obj.insert("name".into(), serde_json::Value::String(to));
     }
@@ -208,6 +241,9 @@ pub fn rename(settings: &mut Settings, kind: PresetKind, from: &str, to: &str) -
 
 pub fn delete(settings: &mut Settings, kind: PresetKind, name: &str) -> Result<(), Msg> {
     let i = position(settings, kind, name).ok_or_else(|| Msg::PresetNotFound { name: name.to_string() })?;
+    if is_quick(settings, kind, name) {
+        settings.quick_convert_preset = None;
+    }
     settings.presets.remove(i);
     Ok(())
 }
@@ -317,6 +353,60 @@ mod tests {
         assert_eq!(save_export(&mut s, "하나 더", &gif), Err(Msg::PresetLimit { max: MAX_PRESETS }));
         save_export(&mut s, "프리셋 3", &gif).expect("saving over one is not one more");
         save_convert(&mut s, "변환은 따로", &convert()).expect("the limit is per kind");
+    }
+
+    /// One 일괄 변환 preset is the 대표: setting another replaces it, renaming and deleting that preset
+    /// follow it, the other kind's preset of the same name does not touch it.
+    #[test]
+    fn the_quick_convert_preset_follows_its_preset() {
+        let mut s = Settings::default();
+        save_convert(&mut s, "공유용 AV1", &convert()).unwrap();
+        save_convert(&mut s, "보관용", &ConvertPreset { quality: Quality::High, ..convert() }).unwrap();
+        save_export(&mut s, "공유용 AV1", &export(OutputCodec::Gif, ExportMode::Precise)).unwrap();
+        assert_eq!((list(&s).quick_convert, quick_convert(&s)), (None, None));
+
+        set_quick_convert(&mut s, Some("공유용 AV1")).unwrap();
+        assert_eq!(list(&s).quick_convert.as_deref(), Some("공유용 AV1"));
+        assert_eq!(quick_convert(&s).map(|p| p.settings), Some(convert()));
+        assert_eq!(set_quick_convert(&mut s, Some("없는 것")), Err(Msg::PresetNotFound { name: "없는 것".into() }));
+        assert_eq!(list(&s).quick_convert.as_deref(), Some("공유용 AV1"), "a refused pick keeps the 대표");
+        set_quick_convert(&mut s, Some("보관용")).unwrap();
+        assert_eq!(quick_convert(&s).map(|p| p.settings.quality), Some(Quality::High), "only one is the 대표");
+        set_quick_convert(&mut s, Some("공유용 AV1")).unwrap();
+
+        // Saving over it keeps it the 대표 with the new settings.
+        save_convert(&mut s, "공유용 AV1", &ConvertPreset { quality: Quality::Balanced, ..convert() }).unwrap();
+        assert_eq!(quick_convert(&s).map(|p| p.settings.quality), Some(Quality::Balanced));
+
+        // The export preset of the same name is another preset.
+        rename(&mut s, PresetKind::Export, "공유용 AV1", "GIF").unwrap();
+        delete(&mut s, PresetKind::Export, "GIF").unwrap();
+        assert_eq!(list(&s).quick_convert.as_deref(), Some("공유용 AV1"));
+
+        rename(&mut s, PresetKind::Convert, "공유용 AV1", "  친구에게 ").unwrap();
+        assert_eq!((list(&s).quick_convert.as_deref(), s.quick_convert_preset.as_deref()), (Some("친구에게"), Some("친구에게")));
+        rename(&mut s, PresetKind::Convert, "보관용", "보관용 H.265").unwrap();
+        assert_eq!(list(&s).quick_convert.as_deref(), Some("친구에게"), "renaming another keeps it");
+        delete(&mut s, PresetKind::Convert, "보관용 H.265").unwrap();
+        assert_eq!(list(&s).quick_convert.as_deref(), Some("친구에게"), "deleting another keeps it");
+        delete(&mut s, PresetKind::Convert, "친구에게").unwrap();
+        assert_eq!((list(&s).quick_convert, s.quick_convert_preset.clone()), (None, None));
+
+        save_convert(&mut s, "다시", &convert()).unwrap();
+        set_quick_convert(&mut s, Some("다시")).unwrap();
+        set_quick_convert(&mut s, None).unwrap();
+        assert_eq!(s.quick_convert_preset, None);
+        assert_eq!(serde_json::to_value(list(&s)).unwrap()["quickConvert"], json!(null));
+    }
+
+    /// A 대표 naming a preset this version cannot read is not listed and not used, and stays in the file.
+    #[test]
+    fn a_quick_convert_preset_it_cannot_read_is_kept() {
+        let newer = json!({"kind":"convert","name":"새 코덱","settings":{"codec":"vvc"}});
+        let mut s = Settings { presets: vec![newer], quick_convert_preset: Some("새 코덱".into()), ..Settings::default() };
+        assert_eq!((list(&s).quick_convert, quick_convert(&s)), (None, None));
+        save_convert(&mut s, "다른 것", &convert()).unwrap();
+        assert_eq!(s.quick_convert_preset.as_deref(), Some("새 코덱"));
     }
 
     /// A preset this version cannot read is not listed, and stays in the file through other changes.

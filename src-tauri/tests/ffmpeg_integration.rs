@@ -4467,3 +4467,92 @@ fn remove_audio_leaves_a_result_without_sound() {
     assert!(leftovers(&dir).is_empty() && jobs.running_count() == 0, "{:?}", leftovers(&dir));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+// ---------------------------------------------------------------------------------------------
+// 우클릭 변환 (quick.rs): the files of Explorer's command lines go through the inbox and the 대표
+// 프리셋 into the queue as 변환 시작 would put them.
+
+#[test]
+#[ignore = "needs FFmpeg 6.0+ installed"]
+fn right_clicked_files_are_converted_with_the_starred_preset() {
+    use command::{AudioChoice, Container, Quality, Resolution, VideoCodec};
+    use godseon_clip_lib::{presets, quick, settings};
+    let ff = ffmpeg_or_panic();
+    assert!(ff.features.libx264 && ff.features.libx265, "needs x264 · x265");
+    let dir = temp_dir("우클릭 변환");
+    let sub = dir.join("하위 폴더");
+    std::fs::create_dir_all(&sub).unwrap();
+    let travel = dir.join("제주 여행 01.mp4");
+    make_clip(&ff, &travel);
+    let nested = sub.join("클립 02.mov");
+    make_clip(&ff, &nested);
+    let already = dir.join("이미 H.265.mp4");
+    let mut args = os_args(&[
+        "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=1",
+        "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error", "-tag:v", "hvc1",
+    ]);
+    args.push(already.as_os_str().to_owned());
+    run_ok(&ff, &args);
+
+    // The 대표 as the settings file keeps it: an encoder this computer lacks (자동 then), no ending of its own.
+    let mut saved = settings::Settings::default();
+    let preset = presets::ConvertPreset {
+        codec: VideoCodec::Hevc,
+        encoder: Some("hevc_nvenc".into()),
+        quality: Quality::Small,
+        container: Container::Mp4,
+        resolution: Resolution::Source,
+        frame_rate: None,
+        audio: AudioChoice::CopyOrAac,
+        ten_bit: false,
+        skip_same: true,
+        output_dir: None,
+        suffix: None,
+    };
+    presets::save_convert(&mut saved, "공유용 H.265", &preset).unwrap();
+    presets::set_quick_convert(&mut saved, Some("공유용 H.265")).unwrap();
+    let starred = presets::quick_convert(&saved).unwrap();
+
+    // Explorer starts the app once per file: the first start's own command line, then two more
+    // handed over (one file again, a folder from a command line).
+    let inbox = quick::Inbox::default();
+    let exe = "GodseonClip.exe";
+    inbox.push(quick::paths_from_args([exe, "--convert", "제주 여행 01.mp4"], &dir));
+    inbox.push(quick::paths_from_args([exe, "--convert", already.to_str().unwrap()], &dir));
+    inbox.push(quick::paths_from_args([exe, "--convert", travel.to_str().unwrap(), "하위 폴더"], &dir));
+    let batch = inbox.take().unwrap();
+    assert!(batch.at_launch);
+    assert_eq!(batch.paths, [travel.display().to_string(), already.display().to_string(), sub.display().to_string()]);
+
+    let jobs = Arc::new(JobManager::default());
+    let (tx, rx) = mpsc::channel();
+    let queue = Queue::new(jobs.clone(), 2, move |e: QueueEvent<ConvertTask>| {
+        let _ = tx.send(e);
+    });
+    let ffprobe = PathBuf::from(&ff.ffprobe_path);
+    let out = quick::queue_batch(&queue, &ff, x265_only, &starred, batch, |p| probe::probe(&ffprobe, Path::new(p)), |_, _| None, |t| t);
+    let quick::QuickConvert::Queued { preset: name, at_launch, queued, refused, notices } = out else { panic!("queued with the 대표") };
+    assert_eq!((name.as_str(), at_launch, notices.len()), ("공유용 H.265", true, 0));
+    assert_eq!(queued.iter().map(|q| q.path.clone()).collect::<Vec<_>>(), [travel.display().to_string(), nested.display().to_string()]);
+    assert_eq!(refused.len(), 1);
+    assert_eq!((refused[0].path.as_str(), &refused[0].error), (already.to_str().unwrap(), &Msg::AlreadyInCodec { codec: VideoCodec::Hevc }));
+
+    let ids: Vec<u64> = queued.iter().map(|q| q.id).collect();
+    let s = wait_queue_of(&rx, "the right-clicked files", |s| ids.iter().all(|id| s.items.iter().any(|i| i.id == *id && i.state.finished())));
+    for (id, expect) in ids.iter().zip([dir.join("제주 여행 01_h265.mp4"), sub.join("클립 02_h265.mp4")]) {
+        let item = s.items.iter().find(|i| i.id == *id).unwrap();
+        assert_eq!(item.state, ItemState::Done, "{:?}", item.error);
+        assert_eq!(item.output, expect.display().to_string(), "next to the original, the codec's own ending");
+        assert_eq!(item.info.summary.encoder, "libx265", "hevc_nvenc is not here: 자동");
+        let info = probe::probe(&ffprobe, &expect).unwrap();
+        assert_eq!(info.video.unwrap().codec, "hevc");
+        assert!((info.duration - 10.0).abs() < 0.1, "{}", info.duration);
+    }
+    assert!(travel.exists() && nested.exists() && already.exists(), "the originals stay");
+    assert!(leftovers(&dir).is_empty() && leftovers(&sub).is_empty() && jobs.running_count() == 0);
+
+    // No 대표 any more: nothing to convert with (lib.rs gives the files back for the 일괄 변환 list).
+    presets::delete(&mut saved, presets::PresetKind::Convert, "공유용 H.265").unwrap();
+    assert!(presets::quick_convert(&saved).is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

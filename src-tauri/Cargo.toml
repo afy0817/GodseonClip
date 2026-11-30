@@ -21,6 +21,16 @@ tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sys-locale = "0.3"
+# A second start (Explorer runs the app once per file of 우클릭 → GodseonClip으로 변환) hands its
+# arguments to the running app and quits (quick.rs).
+tauri-plugin-single-instance = "2"
+
+# The Finder service (우클릭 → 서비스 → GodseonClip으로 변환, services.rs): the objc2 versions and
+# features wry and tao already build, so nothing new is compiled.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSObject", "NSString", "NSURL"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSPasteboard", "NSResponder"] }
 
 # No `panic = "abort"`: wry answers the webview's asset requests (the player's byte ranges) on tokio
 # threads and catches the Objective-C exception WebKit throws when the request was cancelled

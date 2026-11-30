@@ -4,6 +4,9 @@
 
 import type { MsgTexts } from "./text.ts";
 
+/** Codec names in sentences (the same as format.ts `codecLabel` — this file imports nothing at run time). */
+const CODEC = { h264: "H.264", hevc: "H.265", av1: "AV1", vp9: "VP9", gif: "GIF" } as const;
+
 const msg: MsgTexts = {
   raw: (m) => m.text,
   // Files
@@ -130,6 +133,8 @@ const msg: MsgTexts = {
   presetNameTaken: (m) => `‘${m.name}’ 프리셋이 이미 있습니다.`,
   presetNotFound: (m) => `‘${m.name}’ 프리셋이 없습니다.`,
   presetLimit: (m) => `프리셋은 ${m.max}개까지 저장할 수 있습니다. 쓰지 않는 것을 지우세요.`,
+  // 우클릭 변환
+  alreadyInCodec: (m) => `이미 ${CODEC[m.codec]} 영상이라 건너뛰었습니다 (프리셋의 ‘출력과 같은 코덱인 파일 건너뛰기’).`,
 };
 
 export const ko = {
@@ -758,6 +763,42 @@ export const ko = {
     deleteDo: "지우기",
     cancel: "취소",
     name: "프리셋 이름",
+  },
+  /** 우클릭 변환 (2026-11-30): the ★ 대표 프리셋 of the 일괄 변환 preset bar, and files sent from Explorer · Finder. */
+  quick: {
+    star: "대표 프리셋으로 정하기",
+    unstar: "대표 프리셋 해제",
+    starred: (name: string) => `★ ${name}`,
+    starNote: (name: string) => `★ 대표 ‘${name}’ — 탐색기 · Finder에서 영상을 우클릭해 ‘GodseonClip으로 변환’을 고르면 이 설정으로 바로 변환합니다.`,
+    noStarNote: "★로 대표 프리셋을 정하면 탐색기 · Finder에서 영상을 우클릭해 ‘GodseonClip으로 변환’으로 바로 변환합니다.",
+    listed: (n: number) => `우클릭으로 받은 파일 ${n}개를 목록에 넣었습니다.`,
+    listedWhy: "대표 프리셋이 없어 바로 변환하지 않았습니다. 고급 → 프리셋에서 저장한 일괄 변환 프리셋의 ★를 누르면, 다음부터는 우클릭 한 번으로 작업 큐에 들어갑니다.",
+    toAdvanced: "고급에서 정하기",
+  },
+  /** 우클릭 변환's small 변환 창 (QuickWindow.tsx · quickView.ts). */
+  quickWindow: {
+    starting: "변환 준비 중…",
+    startingWhy: "FFmpeg를 찾고 파일을 읽는 중입니다. 처음에는 인코더 검사로 몇 초 걸릴 수 있습니다.",
+    converting: (ended: number, total: number) => `변환 중 · ${ended}/${total}`,
+    preset: (name: string) => `대표 프리셋 ‘${name}’`,
+    allDone: (n: number) => (n === 1 ? "변환을 마쳤습니다" : `${n}개 변환을 마쳤습니다`),
+    doneSome: (ok: number, bad: number, canceled: number) =>
+      [`${ok}개 완료`, ...(bad > 0 ? [`${bad}개 실패`] : []), ...(canceled > 0 ? [`${canceled}개 취소`] : [])].join(" · "),
+    nothingDone: "변환한 파일이 없습니다",
+    noPreset: "대표 프리셋이 없습니다",
+    noPresetWhy: "일괄 변환의 고급 → 프리셋에서 설정을 저장하고 ★를 누르면, 우클릭 한 번으로 바로 변환합니다.",
+    noPresetRow: "대표 프리셋이 없어 변환하지 않음",
+    failed: "변환을 시작하지 못했습니다",
+    waiting: "대기",
+    canceling: "취소하는 중…",
+    canceled: "취소됨",
+    done: (name: string, size: string | null) => (size ? `→ ${name} · ${size}` : `→ ${name}`),
+    cancel: "취소",
+    reveal: "폴더에서 보기",
+    toList: "일괄 변환에서 열기",
+    openApp: "GodseonClip 열기",
+    close: "닫기",
+    ok: "확인",
   },
   /** 크기 in the export panel's foot (exportSize.ts). */
   exportSize: {

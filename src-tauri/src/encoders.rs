@@ -190,7 +190,8 @@ pub struct EncoderOptions {
     pub vp9: Vec<EncoderChoice>,
 }
 
-fn codec_name(codec: VideoCodec) -> &'static str {
+/// FFmpeg's name of the codec (ffprobe's `codec_name` of a stream in it).
+pub(crate) fn codec_name(codec: VideoCodec) -> &'static str {
     match codec {
         VideoCodec::H264 => "h264",
         VideoCodec::Hevc => "hevc",
