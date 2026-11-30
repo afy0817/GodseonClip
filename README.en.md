@@ -2,13 +2,13 @@
 
 <h1 align="center">GodseonClip</h1>
 
-<p align="center">Video trim · cut out · H.265 / AV1 converter for macOS, Windows and Ubuntu</p>
+<p align="center">Video trim · cut out · H.264 / H.265 / AV1 / WebM converter for macOS, Windows and Ubuntu</p>
 
 <p align="center"><a href="README.md">한국어</a> · <b>English</b></p>
 
 ![GodseonClip editor (English UI)](docs/images/english.png)
 
-GodseonClip is a desktop app that **trims video losslessly in seconds** or **cuts it frame-accurately and shrinks it to H.265 · AV1 or makes a GIF** (Precise). Picture effects (crop · rotate · output size · mosaic · blur · picture in picture), batch conversion with estimated sizes, and a job queue all live in one window. It never overwrites the original file.
+GodseonClip is a desktop app that **trims video losslessly in seconds** or **cuts it frame-accurately and shrinks it to H.264 · H.265 · AV1 · WebM (VP9) or makes a GIF** (Precise). Picture effects (crop · rotate · output size · mosaic · blur · picture in picture), batch conversion with estimated sizes, a job queue, and converting straight from a right-click in Explorer or the Finder. It never overwrites the original file.
 
 - Tauri 2 + React 19 / TypeScript + Rust
 - Video is processed by **the FFmpeg 6.0+ you install** (not bundled — see [below](#before-you-start-install-ffmpeg))
@@ -35,6 +35,7 @@ GodseonClip is a desktop app that **trims video losslessly in seconds** or **cut
   - [9. Queue · notifications](#9-queue--notifications)
   - [10. FFmpeg settings](#10-ffmpeg-settings)
   - [11. Korean / English](#11-korean--english)
+  - [12. Right-click convert](#12-right-click-convert)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Originals and output files](#originals-and-output-files)
 - [Development](#development)
@@ -47,7 +48,9 @@ GodseonClip is a desktop app that **trims video losslessly in seconds** or **cut
 |---|---|
 | Trim | Keep one part (IN / OUT). Lossless copies streams in seconds at keyframes; Precise re-encodes frame-accurately |
 | Cut out | Mark several parts to remove and join the rest (drop ads, mistakes) |
-| Codecs | Original (stream copy) · H.265 · AV1 · GIF, quality presets High / Balanced / Small |
+| Codecs | Original (stream copy) · H.264 · H.265 · AV1 · VP9 (WebM, Opus sound) · GIF, quality presets High / Balanced / Small, resolution cap · 10-bit |
+| Simple · Advanced | Simple: “What's it for?” cards (As it is · Messaging · social · Small file · WebM for the web · GIF · Archive quality); Advanced: every setting + your own presets (saved under a name) |
+| Estimated size | Under the editor panel: original → estimated result size and savings (Precise test-encodes with the same settings) |
 | GIF | The trimmed part as an animated GIF — frame rate (15 fps by default) · size (360p by default) · a 256-color palette made for the clip, picture effects included |
 | Frame rate | Bring Precise exports and batch conversions down to 60 · 30 · 24 fps and so on (never above the original) |
 | Remove sound | Export without an audio track — Lossless and Precise, Trim and Cut out alike |
@@ -55,7 +58,8 @@ GodseonClip is a desktop app that **trims video losslessly in seconds** or **cut
 | Picture effects | Crop (fixed ratios) · 90° rotation · mirror / upside down · output size (1080p · 720p · 480p · custom) |
 | Mosaic · blur | Up to 20 boxes, each with its kind · strength · time range |
 | Picture in picture · logo | Up to 4 videos or images (PNG transparency too): position · size · opacity · time · mixed sound |
-| Batch convert | Files and folders (with subfolders) to H.265 / AV1 at once, with estimated sizes and savings first |
+| Batch convert | Files and folders (with subfolders) to H.264 · H.265 · AV1 · VP9 at once, with estimated sizes and savings first |
+| Right-click convert | Right-click videos in Explorer or the Finder → “Convert with GodseonClip” → a small window converts them with the ★ starred preset (Windows · macOS) |
 | Queue | Exports and conversions all go to one queue, 1–4 parallel jobs, reorder · cancel · restart · FFmpeg log |
 | Preview | Thumbnail · waveform · keyframe timeline; files the web view can't play (MKV on macOS…) get a 540p proxy automatically |
 
@@ -120,8 +124,10 @@ Click **Open File** in the header, or drop a video from Finder or Explorer onto 
 2. Pick a mode in the right panel's **Export** tab.
    - **Lossless** — copies the streams without re-encoding. Even 4K × 10 minutes takes about a second, but the start snaps to a keyframe. MP4 · MOV get an edit list so playback starts at the IN frame.
    - **Precise** — cuts exactly from the IN frame to the frame just before OUT, and re-encodes.
-3. Video codec: **Original** (stream copy) · **H.265** · **AV1** · **GIF** ([below](#4-gif--frame-rate)). Choosing H.265 · AV1 · GIF or turning on a picture effect switches the mode to Precise. Quality is **High** (for keeping) · **Balanced** (default) · **Small** (for sharing) — values tuned with VMAF so every encoder gives the same quality. Precise can also bring the **Frame rate** down. **Sound** is Keep / Remove — Remove saves the result without an audio track (Lossless and Precise alike; sound from a video put on top isn't mixed in either).
-4. **Export** adds a job to the queue, and you can open another file right away. The result is saved next to the original as `name_trim_h265.mp4` and so on.
+   **Simple · Advanced** in the tab's title bar: Simple sets things up from one “What's it for?” card (As it is · Messaging · social · Small file · WebM for the web · GIF · Archive quality); Advanced shows every setting below and saves the current ones as a **Preset** under a name — pick, rename, delete (the last mode is remembered).
+3. Video codec: **Original** (stream copy) · **H.264** · **H.265** · **AV1** · **VP9** (WebM, Opus sound) · **GIF** ([below](#4-gif--frame-rate)). Choosing any codec but Original or turning on a picture effect switches the mode to Precise. Precise also has a **Resolution** cap (Original · 1080p · 720p, never upscaled) and **10-bit** (H.265 · AV1 · VP9). Quality is **High** (for keeping) · **Balanced** (default) · **Small** (for sharing) — values tuned with VMAF so every encoder gives the same quality. Precise can also bring the **Frame rate** down. **Sound** is Keep / Remove — Remove saves the result without an audio track (Lossless and Precise alike; sound from a video put on top isn't mixed in either).
+4. The **Size** line at the bottom of the panel shows the original → estimated result size and savings (Lossless: by the length kept; Precise: three 10-second parts of the result test-encoded with the same settings).
+5. **Export** adds a job to the queue, and you can open another file right away. The result is saved next to the original as `name_trim_h265.mp4` and so on.
 
 ### 3. Cut out
 
@@ -185,10 +191,10 @@ Lay up to 4 other videos (picture in picture) or images (logo · watermark, PNG 
 
 ![Batch convert screen](docs/images/convert.png)
 
-**Batch convert** in the header shrinks many files to H.265 / AV1 at once.
+**Batch convert** in the header converts many files to H.264 · H.265 · AV1 · VP9 at once.
 
 1. **Add Files · Add Folders**, or drop them. Folders are searched for videos including subfolders (up to 1000).
-2. Set things up on the right: output codec (H.265 / AV1) · encoder (Auto = hardware first, CPU if it fails · or a specific one) · quality · container (MP4 · MKV · MOV for H.265, MP4 · MKV · WebM for AV1) · resolution (scale down to 1080 / 720 short side) · frame rate (bring down to 60 / 30 / 24 fps) · audio · 10-bit · skip files already in the output codec · save location · name ending (`_h265` · `_av1` by default).
+2. Set things up on the right. **Simple** is one of four cards (Messaging · social · Small file · WebM for the web · Archive quality); **Advanced** sets output codec (H.264 · H.265 · AV1 · VP9) · encoder (Auto = hardware first, CPU if it fails · or a specific one) · quality · container (MP4 · MKV · MOV for H.264 · H.265, MP4 · MKV · WebM for AV1, WebM · MKV for VP9) · resolution (scale down to 1080 / 720 short side) · frame rate (bring down to 60 / 30 / 24 fps) · audio · 10-bit · skip files already in the output codec · save location · name ending (`_h264` · `_h265` · `_av1` · `_vp9` by default), and saves them as a **Preset**. The **★** next to a preset makes it the starred preset that [right-click convert](#12-right-click-convert) uses.
 3. The **Est. size** column fills in file by file: three 10-second parts (at 1/6 · 1/2 · 5/6) are test-encoded with the same settings (the whole file if it's 45 s or shorter), and the total below shows the savings. Tests pause while the queue runs and run again when settings change.
 4. **Start Converting** makes one queue job per file, and each row's status follows its job.
 
@@ -221,6 +227,19 @@ The settings button at the right end of the header.
 ### 11. Korean / English
 
 Pick System · 한국어 · English under **언어 · Language** at the top of the settings screen. It changes at once without a restart — even error messages already on screen switch language. The default follows the OS language (English unless Korean comes first).
+
+### 12. Right-click convert
+
+Convert straight from Explorer or the Finder without opening the app (Windows · macOS).
+
+1. First save the settings you want as a **Preset** in **Batch convert › Advanced**, and click the **★** next to it to make it the starred preset.
+2. Right-click video files (several work too) → **Convert with GodseonClip**.
+   - Windows: the installer adds the entry (on Windows 11 it's under **Show more options**; the portable zip has none). Uninstalling removes it.
+   - macOS: near the bottom of the right-click menu (under **Services** if there are other services). It shows up once the app has been opened.
+3. Only a small window opens and converts right away — progress per file, then each result's name · size and **Show in Folder**. Files already in the output codec are skipped as the preset says, and results are saved as in Batch convert (originals stay as they are).
+4. **OK** closes it. If the app wasn't running, it quits too; if it was, your window stays as it was. **Cancel** or closing the window while converting cancels what is left.
+
+Without a starred preset the small window says so, and **Open in Batch convert** puts the files on the Batch convert list.
 
 ## Keyboard shortcuts
 
