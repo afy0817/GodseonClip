@@ -1,0 +1,153 @@
+/* 우클릭 변환's small 변환 창: the whole window — a title strip, a thin progress bar, one line per
+   file (name · state), buttons along the bottom. Square and compact like the main window
+   (src/styles.css tokens). */
+
+html:has(.qw),
+body:has(.qw) {
+  height: 100%;
+  overflow: hidden;
+}
+
+.qw {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.qw-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px var(--pad-x) 10px;
+  background: var(--title-bg);
+  border-bottom: 1px solid var(--title-line);
+}
+
+.qw-mark {
+  flex: none;
+  display: flex;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+}
+
+.qw-mark:empty {
+  display: none;
+}
+
+.qw.finished .qw-mark {
+  color: var(--blue);
+}
+
+.qw.failed .qw-mark,
+.qw.noPreset .qw-mark {
+  color: var(--orange);
+}
+
+.qw-head > div {
+  min-width: 0;
+}
+
+.qw-head h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.qw-head p {
+  margin: 3px 0 0;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+
+.qw-bar {
+  flex: none;
+  height: 3px;
+  background: var(--line);
+}
+
+.qw-bar > span {
+  display: block;
+  height: 100%;
+  background: #3d74e8;
+  transition: width 0.3s linear;
+}
+
+.qw.finished .qw-bar > span {
+  width: 100% !important;
+}
+
+.qw-rows {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.qw-rows li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding: 7px var(--pad-x);
+  border-bottom: 1px solid var(--line);
+}
+
+.qw-rows b,
+.qw-rows span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.qw-rows b {
+  font-weight: 500;
+}
+
+.qw-rows span {
+  color: var(--dim);
+  font-size: 12px;
+}
+
+.qw-rows .busy span {
+  color: var(--blue);
+}
+
+.qw-rows .done span {
+  color: var(--text-2);
+}
+
+.qw-rows .bad span {
+  color: var(--orange);
+}
+
+.qw-empty {
+  flex: 1 1 auto;
+  margin: 0;
+  padding: 12px var(--pad-x);
+  color: var(--dim);
+}
+
+.qw-notes {
+  flex: none;
+  margin: 0;
+  padding: 6px var(--pad-x) 6px calc(var(--pad-x) + 16px);
+  color: var(--dim);
+  font-size: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.qw-foot {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px var(--pad-x);
+  border-top: 1px solid var(--line);
+  background: var(--panel-2);
+}

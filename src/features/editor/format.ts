@@ -55,12 +55,6 @@ export function mediaSummary(t: Messages, info: MediaInfo): string {
   return parts.join(" · ");
 }
 
-/** Stream copy keeps the bit rate, so the size scales with the kept length. */
-export function estimateCopySize(info: MediaInfo, length: number): string | null {
-  if (info.sizeBytes == null || info.duration <= 0) return null;
-  return formatBytes(Math.round(info.sizeBytes * Math.min(1, Math.max(0, length / info.duration))));
-}
-
 /** Seconds of one frame (1/30 when unknown). */
 export function frameDuration(v: VideoStream | null): number {
   return v?.fps && v.fps > 0 ? 1 / v.fps : 1 / 30;

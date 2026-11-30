@@ -1,4 +1,4 @@
-맥 · 윈도우 · 우분투용 영상 자르기 · 구간 제거 · H.265 / AV1 변환기 GodseonClip __VERSION__.
+맥 · 윈도우 · 우분투용 영상 자르기 · 구간 제거 · H.264 / H.265 / AV1 / WebM 변환기 GodseonClip __VERSION__.
 사용법은 [README](https://github.com/__REPO__#readme) ([English](https://github.com/__REPO__/blob/main/README.en.md)).
 
 ### 설치 파일 · Downloads

@@ -1,6 +1,9 @@
 // App shell: the editor first — or the FFmpeg settings when no usable FFmpeg was found at start —,
 // 일괄 변환 behind the header's third work kind, the 작업 큐 behind the header's queue button, the
 // FFmpeg settings behind the settings button, and from there the diagnostics (Phase 0 verification).
+// The window starts hidden and shows once this has rendered (`mainUiReady`). Files right-clicked in
+// Explorer · Finder go to the small 변환 창 instead (QuickWindow.tsx); what it hands over without a
+// 대표 프리셋 comes to the 일괄 변환 list here.
 // All stay mounted so switching keeps what each had open; the queue state is shared.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -12,6 +15,7 @@ import type { WorkKind } from "./features/editor/TopBar";
 import { activeCount } from "./features/queue/queueView";
 import { QueueScreen } from "./features/queue/QueueScreen";
 import { NotifyProvider } from "./features/notify/Notify";
+import { useQuickList } from "./features/quick/useQuickList";
 import { SetupScreen } from "./features/setup/SetupScreen";
 import type { FfmpegActions } from "./features/setup/setupView";
 import { api, toMsg, type LocateResult, type PlatformInfo } from "./lib/ipc";
@@ -36,6 +40,12 @@ export default function App() {
   }, []);
   const queue = useQueue();
   const openQueue = useCallback(() => setView("queue"), []);
+  // 우클릭 변환 without a 대표 프리셋 → "일괄 변환에서 열기": the files for the list (a new id each time).
+  const [incoming, setIncoming] = useState<{ id: number; paths: string[] } | null>(null);
+  useQuickList((paths) => {
+    setIncoming((prev) => ({ id: (prev?.id ?? 0) + 1, paths }));
+    setView("convert");
+  });
   const diagnosticsRef = useRef<HTMLDivElement>(null);
   // The first search (at start) decides the first screen.
   const started = useRef(false);
@@ -76,6 +86,11 @@ export default function App() {
     [run],
   );
 
+  // Rendered: the hidden window shows (not when the app was started for the small 변환 창).
+  useEffect(() => {
+    void api.mainUiReady().catch(() => {});
+  }, []);
+
   // At start Rust tries the saved path first (settings.json), then the automatic search.
   useEffect(() => {
     api.platformInfo().then(setPlatform).catch(() => setPlatform(null));
@@ -102,7 +117,7 @@ export default function App() {
       <div hidden={view !== "editor"}>
         <EditorScreen
           active={view === "editor"}
-          ffmpeg={ffmpeg}
+          ffmpeg={{ ...ffmpeg, info: ffmpeg.ready ? (locate?.info ?? null) : null }}
           mode={mode}
           onKind={onKind}
           queue={queue}
@@ -116,6 +131,7 @@ export default function App() {
           active={view === "convert"}
           ffmpeg={{ ...ffmpeg, info: ffmpeg.ready ? (locate?.info ?? null) : null }}
           queue={queue}
+          incoming={incoming}
           onKind={onKind}
           onOpenQueue={() => setView("queue")}
           onOpenSettings={() => setView("setup")}

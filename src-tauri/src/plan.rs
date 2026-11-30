@@ -127,6 +127,39 @@ pub fn to_result_pieces(r: Range, keep: &[Range]) -> Vec<(Range, f64)> {
     out
 }
 
+/// The other way round from [`to_result`]: the original ranges that play during `r` (result
+/// timeline) of the result made of `keep`, one per kept piece it overlaps, in order. What a stretch
+/// of the result is made of (the editor's 예상 크기 tries stretches of the result).
+pub fn from_result(r: Range, keep: &[Range]) -> Vec<Range> {
+    let mut out = Vec::new();
+    let mut offset = 0.0;
+    for k in keep {
+        let (s, e) = (r.start.max(offset), r.end.min(offset + k.len()));
+        if e - s > EPS {
+            out.push(Range::new(k.start + s - offset, k.start + e - offset));
+        }
+        offset += k.len();
+    }
+    out
+}
+
+/// What [`keep_from_removed`] must remove from `0..duration` to keep exactly `keep` (sorted, not
+/// overlapping): the gaps before, between and after.
+pub fn removed_around(keep: &[Range], duration: f64) -> Vec<Range> {
+    let mut out = Vec::new();
+    let mut cursor = 0.0;
+    for k in keep {
+        if k.start - cursor > EPS {
+            out.push(Range::new(cursor, k.start));
+        }
+        cursor = k.end;
+    }
+    if duration - cursor > EPS {
+        out.push(Range::new(cursor, duration));
+    }
+    out
+}
+
 /// Where a stream-copy cut that asks for `t` really starts: the last keyframe at or before `t`.
 pub fn keyframe_at_or_before(keyframes: &[f64], t: f64) -> Option<f64> {
     let i = keyframes.partition_point(|k| *k <= t + 1e-3);
@@ -266,6 +299,56 @@ mod tests {
             for o in &out {
                 assert!(o.start >= -1e-9 && o.end <= total(&keep) + 1e-9 && o.len() > 0.0);
             }
+        }
+    }
+
+    #[test]
+    fn from_result_finds_what_a_stretch_of_the_result_is_made_of() {
+        let keep = [r(0.0, 2.0), r(3.5, 7.0), r(8.0, 10.0)];
+        // Result 1–6.5: the end of the first piece, the whole second, the start of the third.
+        assert_eq!(from_result(r(1.0, 6.5), &keep), vec![r(1.0, 2.0), r(3.5, 7.0), r(8.0, 9.0)]);
+        assert_eq!(from_result(r(2.5, 3.0), &keep), vec![r(4.0, 4.5)]);
+        assert_eq!(from_result(r(7.5, 9.0), &keep), vec![], "past the result's end");
+        // A 자르기: shifted by its start.
+        assert_eq!(from_result(r(0.0, 10.0), &[r(65.0, 125.0)]), vec![r(65.0, 75.0)]);
+        // And back: the same stretch of the result.
+        assert_eq!(to_result(r(1.0, 9.0), &keep), vec![r(1.0, 6.5)]);
+        assert_eq!(removed_around(&[r(1.0, 2.0), r(3.5, 7.0)], 10.0), vec![r(0.0, 1.0), r(2.0, 3.5), r(7.0, 10.0)]);
+        assert_eq!(removed_around(&[r(0.0, 2.0), r(8.0, 10.0)], 10.0), vec![r(2.0, 8.0)]);
+        assert_eq!(keep_from_removed(&removed_around(&[r(1.0, 2.0), r(3.5, 7.0)], 10.0), 10.0, 0.04), vec![r(1.0, 2.0), r(3.5, 7.0)]);
+    }
+
+    /// What `from_result` finds plays back as the stretch asked for: as long, and `to_result` of it
+    /// is that stretch (inside the result).
+    #[test]
+    fn from_result_properties() {
+        let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut rnd = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for _ in 0..2000 {
+            let duration = 1.0 + rnd() * 300.0;
+            let removed: Vec<Range> = (0..(rnd() * 6.0) as usize)
+                .map(|_| {
+                    let a = rnd() * duration;
+                    r(a, a + rnd() * duration * 0.2)
+                })
+                .collect();
+            let keep = keep_from_removed(&removed, duration, 0.0);
+            let length = total(&keep);
+            let a = rnd() * length;
+            let stretch = r(a, (a + rnd() * 20.0).min(length));
+            let parts = from_result(stretch, &keep);
+            assert!((total(&parts) - stretch.len()).abs() < 1e-6 || stretch.len() <= EPS);
+            for w in parts.windows(2) {
+                assert!(w[0].end <= w[1].start);
+            }
+            let back: f64 = parts.iter().map(|p| total(&to_result(*p, &keep))).sum();
+            assert!((back - total(&parts)).abs() < 1e-6);
+            assert_eq!(keep_from_removed(&removed_around(&parts, duration), duration, 0.0).len(), parts.len());
         }
     }
 

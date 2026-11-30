@@ -4,6 +4,9 @@
 
 import type { MsgTexts } from "./text.ts";
 
+/** Codec names in sentences (the same as format.ts `codecLabel` — this file imports nothing at run time). */
+const CODEC = { h264: "H.264", hevc: "H.265", av1: "AV1", vp9: "VP9", gif: "GIF" } as const;
+
 const msg: MsgTexts = {
   raw: (m) => m.text,
   // Files
@@ -100,6 +103,7 @@ const msg: MsgTexts = {
   estimateFolderFailed: (m) => `시험 인코딩 폴더를 만들지 못했습니다: ${m.detail}`,
   sampleFailed: (m, say) => (m.why ? `시험 인코딩이 실패했습니다: ${say(m.why)}` : "시험 인코딩이 실패했습니다."),
   sampleEmpty: () => "시험 인코딩 결과가 비었습니다.",
+  estimateNeedsPrecise: () => "무손실 내보내기는 시험 인코딩하지 않습니다 (남기는 길이만큼의 크기).",
   // Preview
   proxyNeedsVideo: () => "비디오 트랙이 없어 프록시가 필요 없습니다.",
   proxyNeedsX264: () => "이 FFmpeg에는 H.264 인코더(libx264)가 없어 프록시를 만들 수 없습니다.",
@@ -123,6 +127,14 @@ const msg: MsgTexts = {
   noConfigFolder: () => "설정 폴더를 찾지 못해 설정을 저장할 수 없습니다 (이번 실행에만 적용).",
   thisRunOnly: () => "이번 실행에서만 이 FFmpeg를 씁니다.",
   concurrencyNotSaved: () => "설정 폴더를 찾지 못해 동시 작업 수를 저장하지 못했습니다 (이번 실행에만 적용).",
+  // Presets
+  presetNameEmpty: () => "프리셋 이름을 입력하세요.",
+  presetNameTooLong: (m) => `프리셋 이름이 너무 깁니다 (${m.max}자까지).`,
+  presetNameTaken: (m) => `‘${m.name}’ 프리셋이 이미 있습니다.`,
+  presetNotFound: (m) => `‘${m.name}’ 프리셋이 없습니다.`,
+  presetLimit: (m) => `프리셋은 ${m.max}개까지 저장할 수 있습니다. 쓰지 않는 것을 지우세요.`,
+  // 우클릭 변환
+  alreadyInCodec: (m) => `이미 ${CODEC[m.codec]} 영상이라 건너뛰었습니다 (프리셋의 ‘출력과 같은 코덱인 파일 건너뛰기’).`,
 };
 
 export const ko = {
@@ -145,6 +157,8 @@ export const ko = {
     toH264: (codec: string) => `${codec}은(는) 그대로 쓸 수 없어 H.264로 바꿉니다`,
     tenBitHdr: "10비트 · HDR 색 정보 유지",
     tenBit: "10비트 유지",
+    toTenBit: "10비트로",
+    vp9: "WebM · 소리는 Opus · VP9는 CPU로만 인코딩해 오래 걸립니다",
     gif: "GIF — 이 구간에 맞춘 256색 팔레트를 먼저 만들고 프레임을 씁니다 (원본을 두 번 읽음) · 소리 없음",
     gifHdr: "HDR은 톤 매핑 없이 바꿔 색이 바래 보일 수 있습니다",
   },
@@ -207,7 +221,7 @@ export const ko = {
   },
   /** 일괄 변환's pure wording (convertView.ts). */
   convert: {
-    codecUse: { hevc: "호환성 · 하드웨어 가속", av1: "로열티 프리 · 더 작음" },
+    codecUse: { h264: "어디서나 재생", hevc: "호환성 · 하드웨어 가속", av1: "로열티 프리 · 더 작음", vp9: "WebM · 웹용" },
     resolution: { source: "원본 유지", p1080: "1080p로 축소", p720: "720p로 축소" },
     frameRate: { source: "원본 유지", cap: (n: number) => `${n}fps로 줄이기` },
     audio: {
@@ -230,8 +244,12 @@ export const ko = {
     },
     encoder: {
       hardware: "하드웨어",
-      noHevc: "쓸 수 있는 H.265 인코더가 없습니다.",
-      noAv1: "쓸 수 있는 AV1 인코더(SVT-AV1)가 없습니다.",
+      noEncoder: {
+        h264: "쓸 수 있는 H.264 인코더(libx264)가 없습니다.",
+        hevc: "쓸 수 있는 H.265 인코더가 없습니다.",
+        av1: "쓸 수 있는 AV1 인코더(SVT-AV1)가 없습니다.",
+        vp9: "쓸 수 있는 VP9 인코더(libvpx-vp9)가 없습니다.",
+      },
       hardwareNote: "하드웨어 인코딩",
       hardwareFallback: (label: string) => `하드웨어 인코딩 · 실패하면 ${label}(으)로 다시`,
       av1Cpu: "이 기기에는 쓸 수 있는 AV1 하드웨어 인코더가 없어 CPU로 인코딩합니다 (오래 걸림)",
@@ -654,6 +672,7 @@ export const ko = {
     codec: "비디오 코덱",
     keepCodec: "원본 유지",
     royaltyFree: "로열티 프리",
+    h264Use: "어디서나 재생",
     gifUse: "움짤",
     checkingEncoders: "이 기기에서 쓸 수 있는 인코더를 확인하는 중입니다 (처음 한 번 몇 초)…",
     codecHint: "H.265 · AV1 · GIF를 고르거나 화면 효과를 켜면 방식이 ‘정밀’로 바뀝니다.",
@@ -676,6 +695,13 @@ export const ko = {
       source ? `${to}fps로 — 원본 ${source}fps에서 프레임을 고르게 건너뜁니다` : `${to}fps로 — 프레임을 고르게 건너뜁니다`,
     rateGif: (to: string, source: string | null) => (source ? `GIF ${to}fps · 원본 ${source}fps` : `GIF ${to}fps`),
     rateGifMax: (source: string) => `GIF 50fps · 원본 ${source}fps — GIF는 50fps보다 빠르면 브라우저가 느리게 재생합니다`,
+    videoSize: "해상도",
+    videoSizeNote: (w: number, h: number) => `결과 ${w} × ${h} — 짧은 변을 줄이기만 하고 키우지 않습니다`,
+    bitDepth: "비트 깊이",
+    bitDepthSource: "원본대로",
+    tenBit: "10비트",
+    tenBitNote: "8비트 원본도 10비트로 — 하늘 · 그라디언트의 계단이 줄고 조금 커집니다",
+    tenBitAlways: "원본이 10비트(또는 HDR)라 늘 10비트로 냅니다",
     gifSize: "GIF 크기",
     gifSizeTooBig: (short: number, n: number) => `화면의 짧은 변이 ${short}px이라 ${n}p로 줄이지 않습니다`,
     gifSizeNote: (w: number, h: number) => `GIF ${w} × ${h} — 크기와 프레임레이트가 클수록 용량이 크게 늘어납니다`,
@@ -691,14 +717,106 @@ export const ko = {
     saveNotePrecise: "재인코딩 — 걸리는 시간은 시작하면 보여 드립니다 · 같은 이름이 있으면 번호를 붙입니다",
     saveNotePreciseWith: (what: string) => `재인코딩 · ${what} — 걸리는 시간은 시작하면 보여 드립니다 · 같은 이름이 있으면 번호를 붙입니다`,
     saveNoteGif: (what: string) => `GIF · ${what} · 소리 없음 — 팔레트를 만든 뒤 프레임을 씁니다 · 같은 이름이 있으면 번호를 붙입니다`,
-    saveNoteLossless: (size: string | null) => `예상 ${size ? `약 ${size} · ` : ""}수 초 · 같은 이름이 있으면 번호를 붙입니다`,
-    saveNoteLosslessMuted: (size: string | null) => `예상 ${size ? `${size}보다 조금 작게 · ` : ""}소리 없음 · 수 초 · 같은 이름이 있으면 번호를 붙입니다`,
+    saveNoteLossless: "스트림 복사 · 수 초 · 같은 이름이 있으면 번호를 붙입니다",
+    saveNoteLosslessMuted: "스트림 복사 · 소리 없음 · 수 초 · 같은 이름이 있으면 번호를 붙입니다",
     queuing: "작업 큐에 넣는 중…",
     export: "내보내기",
     again: "다시 누르면 지금 설정으로 하나 더 작업 큐에 넣습니다.",
     seeQueue: "작업 큐 보기",
     cancel: "취소",
     reveal: "폴더에서 보기",
+  },
+  /** 간편 · 고급 (PanelMode.tsx). */
+  panelMode: {
+    label: "설정 방식",
+    simple: "간편",
+    advanced: "고급",
+    simpleTitle: "목적을 고르면 맞는 설정으로",
+    advancedTitle: "모든 설정 · 내 프리셋",
+  },
+  /** 간편's 목적 cards (targets.ts). */
+  targets: {
+    title: "어디에 쓸 건가요?",
+    original: { title: "원본 그대로", spec: "무손실 · 수 초", detail: "다시 인코딩하지 않고 잘라 붙입니다 — 화질 · 코덱 그대로, 시작과 끝은 키프레임 단위." },
+    share: { title: "메신저 · SNS 공유", spec: "MP4 · H.264 · 1080p 이하", detail: "거의 모든 기기와 앱에서 재생되는 H.264 · AAC. 1080p보다 크면 줄입니다." },
+    small: { title: "작은 용량", spec: "MP4 · H.265 · 작은 용량", detail: "같은 화질을 더 작게 담는 H.265. 오래된 기기나 일부 브라우저는 재생하지 못할 수 있습니다." },
+    web: { title: "웹용 WebM", spec: "WebM · VP9 · 1080p 이하", detail: "브라우저에서 바로 재생되는 WebM(VP9 · Opus). 1080p보다 크면 줄입니다 · CPU로 인코딩해 오래 걸립니다." },
+    gif: { title: "움짤 GIF", spec: "GIF · 15fps · 360p", detail: "소리 없는 GIF — 짧은 구간에 맞습니다. 길수록 용량이 크게 늘어납니다." },
+    archive: { title: "보관용 고화질", spec: "MP4 · H.265 · 고화질 · 10비트", detail: "원본에 가까운 화질로 오래 보관합니다. 10비트라 하늘 · 그라디언트의 계단이 적습니다." },
+    custom: "지금 설정은 어느 카드와도 다릅니다 (고급에서 볼 수 있음) — 카드를 고르면 그 목적에 맞게 바뀝니다.",
+    effectsOn: "화면 효과가 켜져 있어 다시 인코딩해야 합니다",
+  },
+  /** 설정 프리셋 (PresetBar) — the editor's 내보내기 tab and the 일괄 변환 settings. */
+  presets: {
+    title: "프리셋",
+    custom: "직접 설정",
+    none: "저장한 프리셋 없음",
+    emptyHelp: "지금 설정을 이름 붙여 저장해 두면 다음에 한 번에 고를 수 있습니다.",
+    save: "저장…",
+    saveDo: "저장",
+    overwrite: "덮어쓰기",
+    overwriteNote: (name: string) => `‘${name}’ 프리셋을 지금 설정으로 바꿉니다.`,
+    rename: "이름 바꾸기",
+    renameDo: "바꾸기",
+    delete: "삭제",
+    deleteAsk: (name: string) => `‘${name}’ 프리셋을 지울까요?`,
+    deleteDo: "지우기",
+    cancel: "취소",
+    name: "프리셋 이름",
+  },
+  /** 우클릭 변환 (2026-11-30): the ★ 대표 프리셋 of the 일괄 변환 preset bar, and files sent from Explorer · Finder. */
+  quick: {
+    star: "대표 프리셋으로 정하기",
+    unstar: "대표 프리셋 해제",
+    starred: (name: string) => `★ ${name}`,
+    starNote: (name: string) => `★ 대표 ‘${name}’ — 탐색기 · Finder에서 영상을 우클릭해 ‘GodseonClip으로 변환’을 고르면 이 설정으로 바로 변환합니다.`,
+    noStarNote: "★로 대표 프리셋을 정하면 탐색기 · Finder에서 영상을 우클릭해 ‘GodseonClip으로 변환’으로 바로 변환합니다.",
+    listed: (n: number) => `우클릭으로 받은 파일 ${n}개를 목록에 넣었습니다.`,
+    listedWhy: "대표 프리셋이 없어 바로 변환하지 않았습니다. 고급 → 프리셋에서 저장한 일괄 변환 프리셋의 ★를 누르면, 다음부터는 우클릭 한 번으로 작업 큐에 들어갑니다.",
+    toAdvanced: "고급에서 정하기",
+  },
+  /** 우클릭 변환's small 변환 창 (QuickWindow.tsx · quickView.ts). */
+  quickWindow: {
+    starting: "변환 준비 중…",
+    startingWhy: "FFmpeg를 찾고 파일을 읽는 중입니다. 처음에는 인코더 검사로 몇 초 걸릴 수 있습니다.",
+    converting: (ended: number, total: number) => `변환 중 · ${ended}/${total}`,
+    preset: (name: string) => `대표 프리셋 ‘${name}’`,
+    allDone: (n: number) => (n === 1 ? "변환을 마쳤습니다" : `${n}개 변환을 마쳤습니다`),
+    doneSome: (ok: number, bad: number, canceled: number) =>
+      [`${ok}개 완료`, ...(bad > 0 ? [`${bad}개 실패`] : []), ...(canceled > 0 ? [`${canceled}개 취소`] : [])].join(" · "),
+    nothingDone: "변환한 파일이 없습니다",
+    noPreset: "대표 프리셋이 없습니다",
+    noPresetWhy: "일괄 변환의 고급 → 프리셋에서 설정을 저장하고 ★를 누르면, 우클릭 한 번으로 바로 변환합니다.",
+    noPresetRow: "대표 프리셋이 없어 변환하지 않음",
+    failed: "변환을 시작하지 못했습니다",
+    waiting: "대기",
+    canceling: "취소하는 중…",
+    canceled: "취소됨",
+    done: (name: string, size: string | null) => (size ? `→ ${name} · ${size}` : `→ ${name}`),
+    cancel: "취소",
+    reveal: "폴더에서 보기",
+    toList: "일괄 변환에서 열기",
+    openApp: "GodseonClip 열기",
+    close: "닫기",
+    ok: "확인",
+  },
+  /** 크기 in the export panel's foot (exportSize.ts). */
+  exportSize: {
+    label: "크기",
+    source: (size: string) => `원본 ${size}`,
+    sourceUnknown: "원본 크기 모름",
+    about: (size: string) => `약 ${size}`,
+    copyHow: "남기는 길이만큼의 원본 크기 — 스트림 복사는 비트레이트를 그대로 둡니다",
+    copyMuted: (size: string) => `${size}보다 조금 작게`,
+    copyMutedHow: "소리를 빼는 만큼 작아집니다 (오디오 비트레이트는 재지 않습니다)",
+    wholeHow: (encoder: string) => `결과 전체를 같은 설정으로 시험 인코딩한 크기 (${encoder})`,
+    samplesHow: (encoder: string) => `결과의 3곳 × 10초를 같은 설정으로 시험 인코딩 (${encoder})`,
+    waiting: "계산 대기",
+    waitingWhy: "설정이 잠시 그대로면 같은 설정으로 시험 인코딩합니다",
+    afterQueue: "큐가 끝나면 계산",
+    running: (percent: number) => `계산 중 ${percent}%`,
+    runningWhy: "결과의 몇 곳을 같은 설정으로 시험 인코딩하는 중",
+    failed: "계산 못 함",
   },
   convertScreen: {
     blockedNoFfmpeg: "FFmpeg를 찾은 뒤에 변환할 수 있습니다.",

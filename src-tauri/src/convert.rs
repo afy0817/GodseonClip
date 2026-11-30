@@ -90,6 +90,17 @@ pub struct Prepared {
     suffix: String,
 }
 
+/// The name ending when the screen has none of its own (`convertView.ts` `defaultSuffix`).
+pub fn default_suffix(codec: VideoCodec) -> &'static str {
+    match codec {
+        VideoCodec::H264 => "_h264",
+        VideoCodec::Hevc => "_h265",
+        VideoCodec::Av1 => "_av1",
+        VideoCodec::Vp9 => "_vp9",
+        VideoCodec::Gif => "",
+    }
+}
+
 /// What is the same for every file: the name ending and the folder to save in.
 pub fn check_settings(settings: &ConvertSettings) -> Result<(), Msg> {
     command::check_name_suffix(&settings.suffix)?;

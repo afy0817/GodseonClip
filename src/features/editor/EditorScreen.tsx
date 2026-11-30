@@ -9,7 +9,7 @@ import { say } from "../../lib/i18n/text";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { pickOverlayFile, pickVideoFile } from "../../lib/files";
 import { useT } from "../../lib/i18n/I18n";
-import { api, type Crop, type Effects, isMovFamily, type Mask, type Msg, type Overlay, type OverlaySource, type ProbeResult, type QueueItem, toMsg, type VideoStream } from "../../lib/ipc";
+import { api, type Crop, type Effects, type ExportRequest, type FfmpegInfo, isMovFamily, type Mask, type Msg, type Overlay, type OverlaySource, type ProbeResult, type QueueItem, toMsg, type VideoStream } from "../../lib/ipc";
 import type { PlaybackStatus } from "../../lib/playback";
 import type { QueueState } from "../../lib/useQueue";
 import { useOpenNotify } from "../notify/Notify";
@@ -35,6 +35,8 @@ import { losslessPreview, trimProblem } from "./trim";
 import type { TrimEdge } from "./trimHandles";
 import { TrimSection } from "./TrimSection";
 import { useExportEncoders } from "./useExportEncoders";
+import { useExportEstimate } from "./useExportEstimate";
+import { usePanelMode } from "../presets/PanelMode";
 import { useFileDrop } from "./useFileDrop";
 import { usePlayer } from "./usePlayer";
 import { useProxy } from "./useProxy";
@@ -43,7 +45,8 @@ import "./editor.css";
 interface Props {
   /** False while another screen (작업 큐, settings) covers the editor. */
   active: boolean;
-  ffmpeg: FfmpegState;
+  /** `info`: what this FFmpeg can do (a WebM needs libopus); null until found. */
+  ffmpeg: FfmpegState & { info: FfmpegInfo | null };
   /** 자르기 / 구간 제거 (the other screens' header switches it too). */
   mode: EditorMode;
   /** The header's work kinds (App switches the mode or the screen). */
@@ -80,6 +83,8 @@ export function EditorScreen({ active, ffmpeg, mode, onKind, queue, queueCount, 
   const [marks, setMarks] = useState<Marks>(NO_MARKS);
   // 방식 · 코덱 · 품질 stay as chosen when another file is opened.
   const [exportChoice, setExportChoice] = useState<ExportChoice>(DEFAULT_EXPORT);
+  // 간편 · 고급 of the 내보내기 tab, as last picked.
+  const [panelMode, setPanelMode] = usePanelMode("export");
   // 화면 효과 belong to the opened file (its picture); the crop box is remembered while it is off.
   const [effects, setEffects] = useState<Effects>(NO_EFFECTS);
   const [rememberedCrop, setRememberedCrop] = useState<Crop | null>(null);
@@ -430,7 +435,8 @@ export function EditorScreen({ active, ffmpeg, mode, onKind, queue, queueCount, 
     setExportChoice(c);
   };
   // A GIF uses FFmpeg's own encoder: no encoder test to wait for.
-  const exportEncoders = useExportEncoders(precise && choice.codec !== "gif" && ffmpeg.ready, ffmpeg.path, active);
+  // 간편 asks for it too: its cards say which codecs this computer can write.
+  const exportEncoders = useExportEncoders((panelMode === "simple" || (precise && choice.codec !== "gif")) && ffmpeg.ready, ffmpeg.path, active);
   const encoderReady = !precise || encoderFor(exportEncoders.encoders, targetCodec(choice.codec, v?.codec)) !== null;
   const editReady = cutMode
     ? v !== null && cuts.removed.length > 0 && keep.length > 0 && (losslessCut?.problem ?? null) === null
@@ -447,16 +453,24 @@ export function EditorScreen({ active, ffmpeg, mode, onKind, queue, queueCount, 
         ? range.end - range.start
         : (lossless?.length ?? null);
   const whole = !cutMode && isWholeFile(range.start, range.end, duration);
+  // What 내보내기 sends now.
+  const request: ExportRequest | null = info
+    ? {
+        path: info.path,
+        edit: cutMode ? { kind: "cut", removed: cuts.removed } : { kind: "trim", start: range.start, end: range.end },
+        ...requestOptions(choice),
+        effects: precise ? effects : NO_EFFECTS,
+      }
+    : null;
+  // 크기: 정밀 is test-encoded while the editor shows and the export could start.
+  const estimate = useExportEstimate(active && ffmpeg.ready && precise && editReady && encoderReady && planned.error === null ? request : null);
 
   const runExport = async () => {
-    if (!info || !editReady) return;
+    if (!request || !editReady) return;
     setStarting(true);
     setExportError(null);
     try {
-      const edit = cutMode
-        ? { kind: "cut" as const, removed: cuts.removed }
-        : { kind: "trim" as const, start: range.start, end: range.end };
-      const item = await api.queueExport({ path: info.path, edit, ...requestOptions(choice), effects: precise ? effects : NO_EFFECTS });
+      const item = await api.queueExport(request);
       seenInQueue.current = false;
       setQueued(item);
       setFollowedId(item.id);
@@ -479,12 +493,22 @@ export function EditorScreen({ active, ffmpeg, mode, onKind, queue, queueCount, 
     editor: mode,
     encoders: exportEncoders,
     length: resultLength,
+    estimate,
     whole,
     canExport,
     item: followed,
     starting,
     error: exportError,
     onExport: runExport,
+    panelMode,
+    onPanelMode: setPanelMode,
+    cards: {
+      hasVideo: v !== null,
+      hasAudio: (info?.audio.length ?? 0) > 0,
+      effectsOn,
+      encoders: exportEncoders.encoders,
+      opus: ffmpeg.info?.features.libopus ?? true,
+    },
   };
 
   return (

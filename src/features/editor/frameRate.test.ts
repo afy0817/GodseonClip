@@ -91,11 +91,15 @@ test("a GIF export: its name, what is sent, its line", () => {
   assert.equal(predictedExportName(info, gif, false), "제주 여행_trim.gif");
   assert.equal(predictedExportName(info, gif, true), "제주 여행.gif", "the whole file: .gif tells it apart");
   assert.equal(predictedExportName(info, gif, false, "cut"), "제주 여행_cut.gif");
-  assert.deepEqual(requestOptions(gif), { mode: "precise", codec: "gif", quality: "balanced", frameRate: 15, gifShort: 360, removeAudio: false });
-  // A video sends its own rate and no GIF 크기; 무손실 sends neither.
-  const hevc = { ...gif, codec: "hevc" as const, frameRate: 30 };
-  assert.deepEqual(requestOptions(hevc), { mode: "precise", codec: "hevc", quality: "balanced", frameRate: 30, gifShort: null, removeAudio: false });
-  assert.deepEqual(requestOptions({ ...hevc, mode: "lossless", codec: "source" }), { mode: "lossless", codec: "source", quality: "balanced", frameRate: null, gifShort: null, removeAudio: false });
+  const none = { videoShort: null, tenBit: false };
+  assert.deepEqual(requestOptions({ ...gif, videoShort: 720, tenBit: true }), { mode: "precise", codec: "gif", quality: "balanced", frameRate: 15, gifShort: 360, removeAudio: false, ...none }, "a GIF sends no 해상도 · 10비트");
+  // A video sends its own rate, 해상도 and 10비트 and no GIF 크기; 무손실 sends none of them.
+  const hevc = { ...gif, codec: "hevc" as const, frameRate: 30, videoShort: 720, tenBit: true };
+  assert.deepEqual(requestOptions(hevc), { mode: "precise", codec: "hevc", quality: "balanced", frameRate: 30, gifShort: null, removeAudio: false, videoShort: 720, tenBit: true });
+  assert.deepEqual(requestOptions({ ...hevc, mode: "lossless", codec: "source" }), { mode: "lossless", codec: "source", quality: "balanced", frameRate: null, gifShort: null, removeAudio: false, ...none });
+  // H.264 is 8-bit: no 10비트 sent.
+  assert.equal(requestOptions({ ...hevc, codec: "h264" }).tenBit, false);
+  assert.equal(requestOptions({ ...hevc, codec: "vp9" }).tenBit, true);
   // 소리 제거 goes with 무손실 and 정밀; a GIF has no sound to take out.
   assert.equal(requestOptions({ ...hevc, removeAudio: true }).removeAudio, true);
   assert.equal(requestOptions({ ...hevc, mode: "lossless", codec: "source", removeAudio: true }).removeAudio, true);
@@ -210,17 +214,17 @@ test("the export footer's line: 무손실 size, 정밀 changes, a GIF's own size
   const w = ko.exportPanel;
   const info = media("폰 영상.mp4", video(60));
   const precise = { ...DEFAULT_EXPORT, mode: "precise" as const, codec: "hevc" as const };
-  assert.equal(saveNote(ko, info, DEFAULT_EXPORT, null, [1920, 1080], "12 MB"), w.saveNoteLossless("12 MB"));
-  assert.equal(saveNote(ko, info, precise, null, [1920, 1080], null), w.saveNotePrecise, "nothing changes");
-  assert.equal(saveNote(ko, info, { ...precise, frameRate: 30 }, null, [1920, 1080], null), w.saveNotePreciseWith("30fps"));
-  assert.equal(saveNote(ko, info, { ...precise, frameRate: 60 }, null, [1920, 1080], null), w.saveNotePrecise, "60 on 60 fps changes nothing");
-  assert.equal(saveNote(ko, info, { ...precise, frameRate: 24 }, [1280, 720], [1280, 720], null), w.saveNotePreciseWith("1280 × 720 · 24fps"));
+  assert.equal(saveNote(ko, info, DEFAULT_EXPORT, null, [1920, 1080]), w.saveNoteLossless);
+  assert.equal(saveNote(ko, info, precise, null, [1920, 1080]), w.saveNotePrecise, "nothing changes");
+  assert.equal(saveNote(ko, info, { ...precise, frameRate: 30 }, null, [1920, 1080]), w.saveNotePreciseWith("30fps"));
+  assert.equal(saveNote(ko, info, { ...precise, frameRate: 60 }, null, [1920, 1080]), w.saveNotePrecise, "60 on 60 fps changes nothing");
+  assert.equal(saveNote(ko, info, { ...precise, frameRate: 24 }, [1280, 720], [1280, 720]), w.saveNotePreciseWith("1280 × 720 · 24fps"));
   // A GIF: the default 15 fps · 360p, from the picture after the 화면 효과 (a crop to 1080 × 1080 here).
   const gif = { ...DEFAULT_EXPORT, mode: "precise" as const, codec: "gif" as const };
-  assert.equal(saveNote(ko, info, gif, null, [1920, 1080], null), w.saveNoteGif("640 × 360 · 15fps"));
-  assert.equal(saveNote(ko, info, gif, [1080, 1080], [1080, 1080], null), w.saveNoteGif("360 × 360 · 15fps"));
-  assert.equal(saveNote(ko, info, { ...gif, gifShort: null, gifRate: null }, null, [1920, 1080], null), w.saveNoteGif("1920 × 1080 · 50fps"));
-  assert.equal(saveNote(en, info, gif, null, [1920, 1080], null), en.exportPanel.saveNoteGif("640 × 360 · 15 fps"));
+  assert.equal(saveNote(ko, info, gif, null, [1920, 1080]), w.saveNoteGif("640 × 360 · 15fps"));
+  assert.equal(saveNote(ko, info, gif, [1080, 1080], [1080, 1080]), w.saveNoteGif("360 × 360 · 15fps"));
+  assert.equal(saveNote(ko, info, { ...gif, gifShort: null, gifRate: null }, null, [1920, 1080]), w.saveNoteGif("1920 × 1080 · 50fps"));
+  assert.equal(saveNote(en, info, gif, null, [1920, 1080]), en.exportPanel.saveNoteGif("640 × 360 · 15 fps"));
 });
 
 test("소리 제거 changes the footer's line only when the source has sound and the result is not a GIF", () => {
@@ -233,10 +237,10 @@ test("소리 제거 changes the footer's line only when the source has sound and
   assert.equal(removesAudio(null, quiet), false);
   assert.equal(removesAudio(loud, DEFAULT_EXPORT), false);
   assert.equal(removesAudio(loud, { ...quiet, mode: "precise", codec: "gif" }), false, "a GIF has none");
-  assert.equal(saveNote(ko, loud, quiet, null, [1920, 1080], "12 MB"), w.saveNoteLosslessMuted("12 MB"));
-  assert.equal(saveNote(ko, silent, quiet, null, [1920, 1080], "12 MB"), w.saveNoteLossless("12 MB"));
+  assert.equal(saveNote(ko, loud, quiet, null, [1920, 1080]), w.saveNoteLosslessMuted);
+  assert.equal(saveNote(ko, silent, quiet, null, [1920, 1080]), w.saveNoteLossless);
   const precise = { ...quiet, mode: "precise" as const, codec: "hevc" as const };
-  assert.equal(saveNote(ko, loud, precise, null, [1920, 1080], null), w.saveNotePreciseWith("소리 없음"));
-  assert.equal(saveNote(ko, loud, { ...precise, frameRate: 30 }, [1280, 720], [1280, 720], null), w.saveNotePreciseWith("1280 × 720 · 30fps · 소리 없음"));
-  assert.equal(saveNote(en, loud, precise, null, [1920, 1080], null), en.exportPanel.saveNotePreciseWith("no sound"));
+  assert.equal(saveNote(ko, loud, precise, null, [1920, 1080]), w.saveNotePreciseWith("소리 없음"));
+  assert.equal(saveNote(ko, loud, { ...precise, frameRate: 30 }, [1280, 720], [1280, 720]), w.saveNotePreciseWith("1280 × 720 · 30fps · 소리 없음"));
+  assert.equal(saveNote(en, loud, precise, null, [1920, 1080]), en.exportPanel.saveNotePreciseWith("no sound"));
 });

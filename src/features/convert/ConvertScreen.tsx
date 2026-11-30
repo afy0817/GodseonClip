@@ -3,7 +3,7 @@
 // files, plans and names every conversion (convert.rs); this screen only says what to do.
 
 import { open } from "@tauri-apps/plugin-dialog";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../lib/i18n/I18n";
 import { say } from "../../lib/i18n/text";
 import { api, type ConvertQueued, type FfmpegInfo, type Msg, type QueueItem, toMsg } from "../../lib/ipc";
@@ -21,6 +21,7 @@ import {
   codecCell,
   codecs,
   type ConvertChoice,
+  type ConvertCodec,
   CONVERT_EXTENSIONS,
   containersFor,
   DEFAULT_CONVERT,
@@ -30,6 +31,7 @@ import {
   encoderNote,
   encodersFor,
   estimateCell,
+  holdsTenBit,
   estimateLine,
   estimateSettingsKey,
   estimateTotals,
@@ -53,6 +55,11 @@ import {
 import { useConvertList } from "./useConvertList";
 import { useEncoderOptions } from "./useEncoderOptions";
 import { useEstimates } from "./useEstimates";
+import { PresetBar } from "../presets/PresetBar";
+import { convertChoiceOf, convertPresetOf, sameConvert } from "../presets/presetView";
+import { usePresets } from "../presets/usePresets";
+import { PanelModeSwitch, TargetCards, usePanelMode } from "../presets/PanelMode";
+import { applyConvertTarget, CONVERT_TARGETS, convertTargetBlock, convertTargetOf } from "../presets/targets";
 import "../editor/editor.css";
 import "./convert.css";
 
@@ -61,6 +68,8 @@ interface Props {
   active: boolean;
   ffmpeg: FfmpegState & { info: FfmpegInfo | null };
   queue: QueueState;
+  /** 우클릭 변환 without a 대표 프리셋 (QuickConvert.tsx): files to list, a new id each time. */
+  incoming: { id: number; paths: string[] } | null;
   onKind: (k: WorkKind) => void;
   onOpenQueue: () => void;
   onOpenSettings: () => void;
@@ -68,7 +77,7 @@ interface Props {
 
 const CONTAINER_LABELS = { mp4: "MP4", mkv: "MKV", mov: "MOV", webm: "WebM" } as const;
 
-export function ConvertScreen({ active, ffmpeg, queue, onKind, onOpenQueue, onOpenSettings }: Props) {
+export function ConvertScreen({ active, ffmpeg, queue, incoming, onKind, onOpenQueue, onOpenSettings }: Props) {
   const t = useT();
   const w = t.convertScreen;
   const list = useConvertList();
@@ -78,7 +87,20 @@ export function ConvertScreen({ active, ffmpeg, queue, onKind, onOpenQueue, onOp
   const [started, setStarted] = useState<ConvertQueued | null>(null);
   const [startError, setStartError] = useState<Msg | null>(null);
   const encoders = useEncoderOptions(active, ffmpeg.ready ? ffmpeg.path : null);
+  const presets = usePresets("convert");
+  const [panelMode, setPanelMode] = usePanelMode("convert");
   const set = (patch: Partial<ConvertChoice>) => setChoice((c) => ({ ...c, ...patch }));
+  // How many files a right-click sent without a 대표 프리셋 (the note over the list until closed);
+  // listed once FFmpeg is found (each row is read with ffprobe).
+  const [quickListed, setQuickListed] = useState<number | null>(null);
+  const listedId = useRef(0);
+  const addList = list.add;
+  useEffect(() => {
+    if (!incoming || !ffmpeg.ready || incoming.id === listedId.current) return;
+    listedId.current = incoming.id;
+    void addList(incoming.paths);
+    setQuickListed(incoming.paths.length);
+  }, [incoming, ffmpeg.ready, addList]);
 
   // A picked encoder that a new test no longer lists goes back to "자동".
   useEffect(() => {
@@ -103,7 +125,7 @@ export function ConvertScreen({ active, ffmpeg, queue, onKind, onOpenQueue, onOp
 
   const webmWithoutOpus = !ffmpeg.info?.features.libopus;
   const suffixWhy = suffixProblem(t, suffixOf(choice));
-  const missingCodec = (codec: "hevc" | "av1") => encoders.options !== null && encoders.options.auto[codec] === null;
+  const missingCodec = (codec: ConvertCodec) => encoders.options !== null && encoders.options.auto[codec] === null;
   const inUse = encoderInUse(encoders.options, choice);
   const blocked: string | null = !ffmpeg.ready
     ? w.blockedNoFfmpeg
@@ -191,6 +213,25 @@ export function ConvertScreen({ active, ffmpeg, queue, onKind, onOpenQueue, onOp
               <button type="button" className="link small" onClick={list.dismissNotices}>
                 {w.close}
               </button>
+            </div>
+          )}
+
+          {quickListed !== null && (
+            <div className="cv-notices cv-quick" role="status">
+              <div>
+                <b>{t.quick.listed(quickListed)}</b>
+                <p>{t.quick.listedWhy}</p>
+              </div>
+              <div className="cv-quick-actions">
+                {panelMode === "simple" && (
+                  <button type="button" className="ed-btn" onClick={() => setPanelMode("advanced")}>
+                    {t.quick.toAdvanced}
+                  </button>
+                )}
+                <button type="button" className="link small" onClick={() => setQuickListed(null)}>
+                  {w.close}
+                </button>
+              </div>
             </div>
           )}
 
@@ -303,7 +344,10 @@ export function ConvertScreen({ active, ffmpeg, queue, onKind, onOpenQueue, onOp
 
         <aside className="ed-aside cv-aside" aria-label={w.settings}>
           <div className="ed-aside-scroll">
-          <h2 className="ed-h2">{w.settings}</h2>
+          <div className="ed-h2 pm-head">
+            <h2 className="ed-h2">{w.settings}</h2>
+            <PanelModeSwitch mode={panelMode} onMode={setPanelMode} />
+          </div>
 
           <div className={`cv-ffmpeg${ffmpeg.ready ? "" : " bad"}`}>
             {ffmpeg.ready ? <CheckIcon /> : <WarningIcon />}
@@ -322,9 +366,20 @@ export function ConvertScreen({ active, ffmpeg, queue, onKind, onOpenQueue, onOp
             </button>
           </div>
 
+          {panelMode === "simple" ? (
+            <TargetCards
+              ids={CONVERT_TARGETS}
+              current={convertTargetOf(choice)}
+              block={(id) => convertTargetBlock(t, id, encoders.options, !webmWithoutOpus)}
+              onPick={(id) => setChoice((c) => applyConvertTarget(c, id))}
+            />
+          ) : (
+            <>
+          <PresetBar id="cv-preset" presets={presets} current={convertPresetOf(choice)} same={sameConvert} onApply={(p) => setChoice(convertChoiceOf(p))} starrable />
+
           <div className="ed-group" role="group" aria-label={w.outputCodec}>
             <span className="ed-label">{w.outputCodec}</span>
-            <div className="ed-seg">
+            <div className="ed-seg grid2">
               {codecs(t).map((c) => {
                 const missing = missingCodec(c.value);
                 return (
@@ -475,7 +530,7 @@ export function ConvertScreen({ active, ffmpeg, queue, onKind, onOpenQueue, onOp
                 </div>
                 <div className="cv-checks">
                   <label>
-                    <input type="checkbox" checked={choice.tenBit} onChange={() => set({ tenBit: !choice.tenBit })} />
+                    <input type="checkbox" checked={choice.tenBit && holdsTenBit(choice.codec)} disabled={!holdsTenBit(choice.codec)} onChange={() => set({ tenBit: !choice.tenBit })} />
                     <span>
                       {t.queueView.tenBit} <span className="ed-help">· {w.tenBitAuto}</span>
                     </span>
@@ -491,6 +546,8 @@ export function ConvertScreen({ active, ffmpeg, queue, onKind, onOpenQueue, onOp
               </div>
             )}
           </div>
+            </>
+          )}
 
           <div className="ed-save cv-save">
             <div className="cv-row">

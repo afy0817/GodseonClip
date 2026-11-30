@@ -70,6 +70,14 @@ pub struct ExportRequest {
     /// encoded and no PiP sound is mixed in (무손실 · 정밀 alike). A GIF has none anyway.
     #[serde(default)]
     pub remove_audio: bool,
+    /// 해상도 (정밀, not a GIF): the result's short side at most this, after the 화면 효과 — never
+    /// larger; absent or None = the picture's.
+    #[serde(default)]
+    pub video_short: Option<u32>,
+    /// 10비트 (정밀, H.265 · AV1 · VP9): 10 bits for an 8-bit source too (10-bit and HDR sources
+    /// always keep them).
+    #[serde(default)]
+    pub ten_bit: bool,
 }
 
 /// What the export will produce, for the UI.
@@ -296,26 +304,32 @@ pub fn prepare(
             let shown = picture_size.unwrap_or([w, h]);
             let finish = Finish {
                 fps: command::plan_frame_rate(video, req.frame_rate, gif)?,
-                scale: if gif { command::plan_gif_scale(shown, req.gif_short)? } else { None },
+                scale: if gif { command::plan_gif_scale(shown, req.gif_short)? } else { command::plan_video_scale(shown, req.video_short)? },
             };
             match &mut plan {
                 PrecisePlan::Trim(p) => {
                     p.effects = picture;
                     p.finish = finish;
+                    p.ten_bit |= req.ten_bit && p.codec.holds_ten_bit();
                     // Mixing PiP sound re-encodes the audio.
                     if mixes && p.audio == AudioPlan::Copy {
-                        p.audio = AudioPlan::Aac;
+                        p.audio = AudioPlan::encoded(p.codec);
                     }
                 }
                 PrecisePlan::Cut(p) => {
                     p.effects = picture;
                     p.finish = finish;
+                    p.ten_bit |= req.ten_bit && p.codec.holds_ten_bit();
                 }
             }
             let (codec, ten_bit, audio, visible_start, length, pieces) = match &plan {
                 PrecisePlan::Trim(p) => (p.codec, p.ten_bit, p.audio, p.seek.unwrap_or(0.0), p.duration, 1),
                 PrecisePlan::Cut(p) => (p.codec, p.ten_bit, p.audio, p.keep[0].start, p.duration, p.keep.len()),
             };
+            // A WebM's sound is Opus: an FFmpeg without libopus cannot write it.
+            if audio == AudioPlan::Opus && !ff.features.libopus {
+                return Err(Msg::WebmNeedsOpus);
+            }
             // A GIF needs no encoder test: FFmpeg always has its own.
             let choice = if gif {
                 gif_encoder()
@@ -364,9 +378,117 @@ pub fn prepare(
     Ok(Prepared { task, input, program, how })
 }
 
+/// The editor's 예상 크기 of a 정밀 내보내기 (the panel's foot): a few stretches of the result
+/// ([`estimate::sample_windows`] of its length), each planned as the same export of only what
+/// plays in that stretch — the same edit kind (a 구간 제거 stretch is still a cut, so its sound is
+/// encoded as the export's is), 화면 효과 (their times are on the original's timeline, so they land
+/// where they do in the export), codec, quality, 프레임레이트, GIF 크기, 소리.
+pub struct Samples {
+    /// The request as one string (with the stretches' plans: what the key names).
+    pub request: String,
+    /// The result's length: what the stretches' size is scaled to.
+    pub length: f64,
+    /// On the result's timeline.
+    pub windows: Vec<plan::Range>,
+    /// One per stretch.
+    pub prepared: Vec<Prepared>,
+    pub extension: String,
+    /// The encoder's name and its software fallback.
+    pub labels: (String, Option<String>),
+    pub program: PathBuf,
+}
+
+/// Plans the stretches to try for `req` ([`Samples`]); a 무손실 export is not tried (its size is
+/// the kept share of the file's). Off the UI thread, like [`prepare`].
+pub fn prepare_samples(
+    ff: &FfmpegInfo,
+    info: &MediaInfo,
+    keyframes: &[f64],
+    req: &ExportRequest,
+    encoder_report: &dyn Fn() -> EncoderReport,
+) -> Result<Samples, Msg> {
+    if req.mode != ExportMode::Precise {
+        return Err(Msg::EstimateNeedsPrecise);
+    }
+    let whole = prepare(ff, info, keyframes, req, encoder_report)?;
+    let (keep, extension) = match &whole.how {
+        How::Encode { plan, .. } | How::Gif { plan, .. } => match plan {
+            PrecisePlan::Trim(p) => {
+                let start = p.seek.unwrap_or(0.0);
+                (vec![plan::Range::new(start, start + p.duration)], p.extension.clone())
+            }
+            PrecisePlan::Cut(p) => (p.keep.clone(), p.extension.clone()),
+        },
+        _ => return Err(Msg::EstimateNeedsPrecise),
+    };
+    let length = whole.summary().length;
+    let labels = (whole.summary().encoder.clone().unwrap_or_default(), whole.summary().fallback.clone());
+    let audio = whole.summary().audio;
+    let windows = crate::estimate::sample_windows(length);
+    let prepared = windows
+        .iter()
+        .map(|w| {
+            let parts = plan::from_result(*w, &keep);
+            let (Some(first), Some(last)) = (parts.first(), parts.last()) else { return Err(Msg::SampleEmpty) };
+            let edit = match req.edit {
+                Edit::Trim { .. } => Edit::Trim { start: first.start, end: last.end },
+                Edit::Cut { .. } => Edit::Cut { removed: plan::removed_around(&parts, info.duration) },
+            };
+            let mut sample = prepare(ff, info, keyframes, &ExportRequest { edit, ..req.clone() }, encoder_report)?;
+            // A whole file copies AAC sound as it is (command::plan_precise_trim); a stretch of it
+            // would encode it: copied in the stretch too, so it weighs what it will.
+            if let How::Encode { plan: PrecisePlan::Trim(p), .. } | How::Gif { plan: PrecisePlan::Trim(p), .. } = &mut sample.how {
+                p.audio = audio;
+                sample.task.summary.audio = audio;
+            }
+            Ok(sample)
+        })
+        .collect::<Result<Vec<_>, Msg>>()?;
+    Ok(Samples { request: format!("{req:?}"), length, windows, prepared, extension, labels, program: whole.program })
+}
+
 impl Prepared {
     pub fn summary(&self) -> &ExportSummary {
         &self.task.summary
+    }
+
+    /// This export written to `output` (a stretch of the 예상 크기, [`prepare_samples`]): the
+    /// hardware encoder then the software one as [`Prepared::into_task`] runs them, or the software
+    /// one alone once the hardware one failed on an earlier stretch; a GIF's two runs, its palette in
+    /// a scratch folder next to `output`.
+    pub fn sample_work(&self, output: &Path, software_only: bool) -> Result<crate::estimate::SampleWork, Msg> {
+        use crate::estimate::SampleWork;
+        match &self.how {
+            How::Encode { plan, info, choice, quality } => {
+                let video = info.video.as_ref().ok_or(Msg::NoVideoTrack)?;
+                let args = |encoder: &str| match plan {
+                    PrecisePlan::Trim(p) => command::precise_trim_args(&self.input, video, p, encoder, *quality, output),
+                    PrecisePlan::Cut(p) => command::precise_cut_args(&self.input, info, p, encoder, *quality, output),
+                };
+                let fallback = choice.fallback.as_ref().zip(choice.fallback_label.as_ref());
+                let attempts = match fallback {
+                    Some((name, label)) if software_only => vec![Attempt { args: args(name)?, label: label.clone() }],
+                    _ => {
+                        let mut attempts = vec![Attempt { args: args(&choice.name)?, label: choice.label.clone() }];
+                        if let Some((name, label)) = fallback {
+                            attempts.push(Attempt { args: args(name)?, label: label.clone() });
+                        }
+                        attempts
+                    }
+                };
+                Ok(SampleWork::Attempts(attempts))
+            }
+            How::Gif { plan, info, quality, .. } => {
+                let video = info.video.as_ref().ok_or(Msg::NoVideoTrack)?;
+                let source = match plan {
+                    PrecisePlan::Trim(p) => jobs::GifSource::Trim { video, plan: p },
+                    PrecisePlan::Cut(p) => jobs::GifSource::Cut { info, plan: p },
+                };
+                // The scratch folder is named after this stretch's own file.
+                Ok(SampleWork::Steps(jobs::gif_job(&self.program, &self.input, source, *quality, output, output, &scratch_tag())?))
+            }
+            How::Copy { .. } | How::Pieces { .. } => Err(Msg::EstimateNeedsPrecise),
+        }
     }
 
     /// The queue item, with names next to the original that no file and no name in `taken` (the
@@ -521,6 +643,8 @@ mod tests {
             frame_rate: None,
             gif_short: None,
             remove_audio: false,
+            video_short: None,
+            ten_bit: false,
         }
     }
 
@@ -791,6 +915,120 @@ mod tests {
         let gif = ExportRequest { mode: ExportMode::Precise, codec: OutputCodec::Gif, ..req.clone() };
         assert!(!prepare(&ff(), &media, &KF, &gif, no_report).unwrap().into_task(&|_| false).unwrap().info.remove_audio);
         assert!(!prepare(&ff(), &info(input), &KF, &req, no_report).unwrap().into_task(&|_| false).unwrap().info.remove_audio);
+    }
+
+    /// 예상 크기: the stretches of the result, each the same export of only what plays then — a
+    /// trim's shifted by its start, a cut's still a cut (across a join: two pieces), the effects
+    /// at their own times; the stretch written where the estimator says.
+    #[test]
+    fn samples_are_the_same_export_over_stretches_of_the_result() {
+        let input = Path::new("/영상/긴 회의 녹화.mp4");
+        let media = MediaInfo { duration: 600.0, audio: with_sound(input).audio, ..info(input) };
+        let encoders = || report(&[("hevc_videotoolbox", "hevc", true), ("libx265", "hevc", false)]);
+        let mut req = request(input, Edit::Trim { start: 65.0, end: 565.0 }, ExportMode::Precise, OutputCodec::Hevc);
+        // A box hidden 140–150 s (original timeline): in the first stretch only.
+        req.effects.masks = vec![effects::Mask { x: 0, y: 0, width: 64, height: 64, start: 140.0, end: 150.0, kind: effects::MaskKind::Blur, strength: 50 }];
+        let s = prepare_samples(&ff(), &media, &KF, &req, &encoders).unwrap();
+        assert_eq!((s.length, s.extension.as_str()), (500.0, "mp4"));
+        assert_eq!(s.labels, ("VideoToolbox".to_string(), Some("libx265".to_string())));
+        assert_eq!(s.windows, crate::estimate::sample_windows(500.0));
+        let starts: Vec<f64> = s.prepared.iter().map(|p| p.summary().visible_start).collect();
+        let expected: Vec<f64> = s.windows.iter().map(|w| 65.0 + w.start).collect();
+        assert_eq!(starts, expected);
+        assert!(s.prepared.iter().all(|p| (p.summary().length - 10.0).abs() < 1e-9 && p.summary().audio == AudioPlan::Aac));
+        assert_eq!(s.prepared.iter().map(|p| p.summary().masks).collect::<Vec<_>>(), [1, 0, 0]);
+        // The whole file copies its AAC sound: so do its stretches.
+        let whole = ExportRequest { edit: Edit::Trim { start: 0.0, end: 600.0 }, ..req.clone() };
+        let w = prepare_samples(&ff(), &media, &KF, &whole, &encoders).unwrap();
+        assert!(w.prepared.iter().all(|p| p.summary().audio == AudioPlan::Copy));
+        let crate::estimate::SampleWork::Attempts(a) = w.prepared[1].sample_work(Path::new("/캐시/s.mp4"), false).unwrap() else { panic!() };
+        let args: Vec<String> = a[0].args.iter().map(|x| x.to_string_lossy().into_owned()).collect();
+        assert!(args.windows(2).any(|p| p == ["-c:a", "copy"]) && args.iter().any(|x| x == "-ss"), "{args:?}");
+
+        // A stretch's work: hardware then software into the file given, or the software one alone.
+        let out = Path::new("/캐시/estimates/sample-7.part.mp4");
+        let crate::estimate::SampleWork::Attempts(both) = s.prepared[0].sample_work(out, false).unwrap() else { panic!("one run") };
+        assert_eq!(both.iter().map(|a| a.label.as_str()).collect::<Vec<_>>(), ["VideoToolbox", "libx265"]);
+        assert!(both.iter().all(|a| a.args.last().unwrap() == out.as_os_str()));
+        let crate::estimate::SampleWork::Attempts(software) = s.prepared[0].sample_work(out, true).unwrap() else { panic!() };
+        assert_eq!(software.iter().map(|a| a.label.as_str()).collect::<Vec<_>>(), ["libx265"]);
+        assert_eq!(software[0].args, both[1].args);
+
+        // 구간 제거 of 100–200 and 300–400: the result is 0–100 · 200–300 · 400–600 joined; its
+        // middle stretch (195–205) crosses the second join.
+        let cut = ExportRequest {
+            edit: Edit::Cut { removed: vec![plan::Range::new(100.0, 200.0), plan::Range::new(300.0, 400.0)] },
+            effects: Effects::default(),
+            ..req.clone()
+        };
+        let s = prepare_samples(&ff(), &media, &KF, &cut, &encoders).unwrap();
+        assert_eq!(s.length, 400.0);
+        let pieces: Vec<usize> = s.prepared.iter().map(|p| p.summary().pieces).collect();
+        assert_eq!(pieces, [1, 2, 1]);
+        let PrecisePlan::Cut(middle) = (match &s.prepared[1].how {
+            How::Encode { plan, .. } => plan,
+            _ => panic!("re-encoded"),
+        }) else {
+            panic!("a cut")
+        };
+        assert_eq!(middle.keep, vec![plan::Range::new(295.0, 300.0), plan::Range::new(400.0, 405.0)]);
+        assert!(s.prepared.iter().all(|p| p.summary().audio == AudioPlan::Aac), "a cut's sound is encoded, in the stretches too");
+
+        // A GIF: its two runs, the palette next to the stretch's file.
+        let gif = ExportRequest { codec: OutputCodec::Gif, ..cut.clone() };
+        let s = prepare_samples(&ff(), &media, &KF, &gif, &no_report).unwrap();
+        assert_eq!((s.extension.as_str(), s.labels.0.as_str()), ("gif", "GIF"));
+        let crate::estimate::SampleWork::Steps(job) = s.prepared[0].sample_work(Path::new("/캐시/estimates/sample-8.part.gif"), false).unwrap() else {
+            panic!("palette, then frames")
+        };
+        assert_eq!(job.steps.len(), 2);
+        assert_eq!(job.scratch.parent(), Some(Path::new("/캐시/estimates")));
+
+        // Different requests, different keys; 무손실 is not tried.
+        let a = prepare_samples(&ff(), &media, &KF, &req, &encoders).unwrap();
+        let b = prepare_samples(&ff(), &media, &KF, &ExportRequest { quality: Quality::Small, ..req.clone() }, &encoders).unwrap();
+        assert_ne!(a.request, b.request);
+        let lossless = request(input, Edit::Trim { start: 65.0, end: 565.0 }, ExportMode::Lossless, OutputCodec::Source);
+        assert_eq!(prepare_samples(&ff(), &media, &KF, &lossless, &no_report).err(), Some(Msg::EstimateNeedsPrecise));
+    }
+
+    /// What 간편's cards send: 해상도 (after the 화면 효과, never up), 10비트 (not for H.264), and a
+    /// WebM's Opus, which needs libopus.
+    #[test]
+    fn video_size_ten_bits_and_webm_from_the_ui() {
+        let req: ExportRequest = serde_json::from_str(
+            r#"{"path":"/영상/a.mp4","edit":{"kind":"trim","start":1,"end":4},"mode":"precise","codec":"vp9","quality":"balanced","videoShort":120,"tenBit":true}"#,
+        )
+        .unwrap();
+        assert_eq!((req.codec, req.video_short, req.ten_bit), (OutputCodec::Vp9, Some(120), true));
+        let input = Path::new(&req.path);
+        let vp9 = || report(&[("libvpx-vp9", "vp9", false)]);
+        let prepared = prepare(&ff(), &info(input), &KF, &req, vp9).unwrap();
+        let s = prepared.summary().clone();
+        assert_eq!((s.codec, s.picture, s.ten_bit, s.audio), (Some(VideoCodec::Vp9), Some([160, 120]), true, AudioPlan::None));
+        let task = prepared.into_task(&|_| false).unwrap();
+        assert_eq!(name(&task.final_path), "a_trim_vp9.webm");
+        let args = args_of(&task);
+        assert!(args.windows(2).any(|w| w[0] == "-vf" && w[1].contains("scale=160:120:flags=lanczos,setsar=1")), "{args:?}");
+
+        // H.264 stays 8-bit; a size the picture already fits changes nothing.
+        let h264 = ExportRequest { codec: OutputCodec::H264, video_short: Some(1080), ..req.clone() };
+        let s = prepare(&ff(), &info(input), &KF, &h264, || report(&[("libx264", "h264", false)])).unwrap().summary().clone();
+        assert_eq!((s.codec, s.ten_bit, s.picture), (Some(VideoCodec::H264), false, None));
+        // A GIF goes by GIF 크기, not 해상도.
+        let gif = ExportRequest { codec: OutputCodec::Gif, video_short: Some(120), gif_short: None, ..req.clone() };
+        assert_eq!(prepare(&ff(), &info(input), &KF, &gif, no_report).unwrap().summary().picture, None);
+
+        // Sound in a WebM is Opus: refused without libopus, encoded with it.
+        let loud = with_sound(input);
+        assert_eq!(prepare(&ff(), &loud, &KF, &req, vp9).err(), Some(Msg::WebmNeedsOpus));
+        let mut opus = ff();
+        opus.features.libopus = true;
+        let task = prepare(&opus, &loud, &KF, &req, vp9).unwrap().into_task(&|_| false).unwrap();
+        assert!(args_of(&task).windows(2).any(|w| w == ["-c:a", "libopus"]));
+        // Taken out, nothing to encode: no libopus needed.
+        assert!(prepare(&ff(), &loud, &KF, &ExportRequest { remove_audio: true, ..req.clone() }, vp9).is_ok());
+        assert_eq!(prepare(&ff(), &info(input), &KF, &ExportRequest { video_short: Some(8), ..req }, vp9).err(), Some(Msg::OutputSizeInvalid { min: 64, max: effects::MAX_SIDE }));
     }
 
     #[test]

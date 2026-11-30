@@ -478,19 +478,25 @@ pub enum VideoCodec {
     H264,
     Hevc,
     Av1,
+    /// VP9 in WebM (libvpx-vp9, Opus sound): the web's own format.
+    Vp9,
     /// An animated GIF (FFmpeg's own `gif` encoder, a palette made for the clip): the editor's
     /// export only, never 일괄 변환.
     Gif,
 }
 
 /// What the user picked as the output video codec. `Source` ("원본 유지") re-encodes to the same
-/// codec when the app can write it (H.264 · H.265 · AV1), else H.264 (2026-11-23 decision).
+/// codec when the app can write it (H.264 · H.265 · AV1), else H.264 (2026-11-23 decision — a VP9
+/// source too: VP9 needs libvpx-vp9 and Opus, which an FFmpeg may lack). `H264` is the most widely
+/// played (간편 "메신저 · SNS 공유"), `Vp9` a WebM.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum OutputCodec {
     Source,
+    H264,
     Hevc,
     Av1,
+    Vp9,
     Gif,
 }
 
@@ -503,9 +509,30 @@ pub enum AudioPlan {
     Copy,
     /// AAC 192k. A cut decodes the audio anyway (sample-exact start and end).
     Aac,
+    /// Opus 128k: a WebM's sound (as 일괄 변환 to WebM).
+    Opus,
+}
+
+impl AudioPlan {
+    /// The sound encoded for `codec`'s container: Opus in a WebM (VP9), else AAC.
+    pub fn encoded(codec: VideoCodec) -> AudioPlan {
+        if codec == VideoCodec::Vp9 { AudioPlan::Opus } else { AudioPlan::Aac }
+    }
 }
 
 pub const AUDIO_AAC_BITRATE: &str = "192k";
+pub const AUDIO_OPUS_BITRATE: &str = "128k";
+
+/// The audio encoder options of a re-encoded result (None: copied or no sound).
+fn audio_encoder_args(audio: AudioPlan) -> Vec<OsString> {
+    let a: Vec<&str> = match audio {
+        AudioPlan::None => Vec::new(),
+        AudioPlan::Copy => vec!["-c:a", "copy"],
+        AudioPlan::Aac => AAC_ENCODER.iter().copied().chain(["-b:a", AUDIO_AAC_BITRATE]).collect(),
+        AudioPlan::Opus => vec!["-c:a", "libopus", "-b:a", AUDIO_OPUS_BITRATE],
+    };
+    a.into_iter().map(OsString::from).collect()
+}
 
 /// FFmpeg's own AAC encoder with its coder named: `twoloop`. FFmpeg 9.1 made a new coder (`nmr`) the
 /// default, and in 9.1 it re-encodes one frame forever when digital silence comes right before a
@@ -598,6 +625,19 @@ fn rate_text(rate: f64) -> String {
     format!("{rate:.6}")
 }
 
+/// 해상도 (a video's): the short side at most `short` — 1080 · 720, never larger — after the 화면
+/// 효과, as 일괄 변환's 해상도 (`effects::short_side_size`: even sides).
+pub fn plan_video_scale(picture: [u32; 2], short: Option<u32>) -> Result<Option<[u32; 2]>, Msg> {
+    let Some(s) = short else { return Ok(None) };
+    if !(VIDEO_MIN_SHORT..=effects::MAX_SIDE).contains(&s) {
+        return Err(Msg::OutputSizeInvalid { min: VIDEO_MIN_SHORT, max: effects::MAX_SIDE });
+    }
+    Ok(effects::short_side_size(picture[0], picture[1], s))
+}
+
+/// The smallest 해상도 a video may ask for (the 출력 크기's own lower bound).
+pub const VIDEO_MIN_SHORT: u32 = 64;
+
 /// GIF 크기: the picture made smaller so its short side is `short` (never larger), from the size it
 /// has after the 화면 효과.
 pub fn plan_gif_scale(picture: [u32; 2], short: Option<u32>) -> Result<Option<[u32; 2]>, Msg> {
@@ -616,7 +656,7 @@ pub struct PreciseTrimPlan {
     /// Length of the result.
     pub duration: f64,
     pub codec: VideoCodec,
-    /// 10-bit output (10-bit or HDR source, H.265 · AV1 only).
+    /// 10-bit output (a 10-bit or HDR source, or 10비트 asked: H.265 · AV1 · VP9 — `VideoCodec::holds_ten_bit`).
     pub ten_bit: bool,
     /// Always `None` for a GIF.
     pub audio: AudioPlan,
@@ -632,6 +672,9 @@ pub struct PreciseTrimPlan {
     pub finish: Finish,
     /// The first audio track's stream index (PiP sound is mixed into it).
     pub first_audio: Option<u32>,
+    /// Every audio track's channel count, in order (a WebM's Opus is told each one's layout:
+    /// [`opus_layout`]).
+    pub audio_channels: Vec<Option<u32>>,
 }
 
 /// Within this of the file's start and end, a range counts as the whole file.
@@ -643,7 +686,7 @@ fn keeps_container(codec: VideoCodec, ext: &str) -> bool {
     match codec {
         VideoCodec::H264 | VideoCodec::Hevc => matches!(ext, "mp4" | "m4v" | "mov" | "mkv"),
         VideoCodec::Av1 => matches!(ext, "mp4" | "mkv"),
-        VideoCodec::Gif => false,
+        VideoCodec::Vp9 | VideoCodec::Gif => false,
     }
 }
 
@@ -657,8 +700,10 @@ struct PreciseTarget {
 fn precise_target(info: &MediaInfo, output: OutputCodec) -> Result<PreciseTarget, Msg> {
     let video = info.video.as_ref().ok_or(Msg::PreciseNeedsVideo)?;
     let codec = match output {
+        OutputCodec::H264 => VideoCodec::H264,
         OutputCodec::Hevc => VideoCodec::Hevc,
         OutputCodec::Av1 => VideoCodec::Av1,
+        OutputCodec::Vp9 => VideoCodec::Vp9,
         OutputCodec::Gif => VideoCodec::Gif,
         OutputCodec::Source => match video.codec.as_str() {
             "hevc" => VideoCodec::Hevc,
@@ -672,22 +717,46 @@ fn precise_target(info: &MediaInfo, output: OutputCodec) -> Result<PreciseTarget
         .unwrap_or_default();
     let extension = if codec == VideoCodec::Gif {
         "gif".to_string()
+    } else if codec == VideoCodec::Vp9 {
+        "webm".to_string()
     } else if output == OutputCodec::Source && keeps_container(codec, &source_ext.to_ascii_lowercase()) {
         source_ext
     } else {
         "mp4".to_string()
     };
-    // A GIF has 256 colors of 8 bits: no 10 bits to keep.
-    let ten_bit = matches!(codec, VideoCodec::Hevc | VideoCodec::Av1) && video.wants_ten_bit();
+    // A GIF has 256 colors of 8 bits: no 10 bits to keep; H.264 stays 8-bit (10-bit plays almost nowhere).
+    let ten_bit = codec.holds_ten_bit() && video.wants_ten_bit();
     Ok(PreciseTarget { codec, ten_bit, extension })
 }
 
-/// `_h265` · `_av1` after `_trim` / `_cut`; nothing for "원본 유지" and GIF (`.gif` says it).
+/// `_h264` · `_h265` · `_av1` · `_vp9` after `_trim` / `_cut`; nothing for "원본 유지" and GIF (`.gif` says it).
 fn codec_suffix(output: OutputCodec) -> &'static str {
     match output {
         OutputCodec::Source | OutputCodec::Gif => "",
+        OutputCodec::H264 => "_h264",
         OutputCodec::Hevc => "_h265",
         OutputCodec::Av1 => "_av1",
+        OutputCodec::Vp9 => "_vp9",
+    }
+}
+
+impl VideoCodec {
+    /// Written in 10 bits when asked (a 10-bit or HDR source, or 10비트): H.265 · AV1 · VP9.
+    pub fn holds_ten_bit(self) -> bool {
+        matches!(self, VideoCodec::Hevc | VideoCodec::Av1 | VideoCodec::Vp9)
+    }
+}
+
+/// The sound of a re-encoded result: copied when the whole file is kept and every track already is
+/// what the container takes (AAC; a WebM's Opus), else encoded ([`AudioPlan::encoded`]).
+fn precise_audio(info: &MediaInfo, codec: VideoCodec, whole: bool) -> AudioPlan {
+    let keeps = if codec == VideoCodec::Vp9 { "opus" } else { "aac" };
+    if info.audio.is_empty() || codec == VideoCodec::Gif {
+        AudioPlan::None
+    } else if whole && info.audio.iter().all(|a| a.codec == keeps) {
+        AudioPlan::Copy
+    } else {
+        AudioPlan::encoded(codec)
     }
 }
 
@@ -698,13 +767,7 @@ pub fn plan_precise_trim(info: &MediaInfo, start: f64, end: f64, output: OutputC
     let target = precise_target(info, output)?;
     let whole = range.start <= WHOLE_FILE_SLACK && range.end >= info.duration - WHOLE_FILE_SLACK;
     let gif = target.codec == VideoCodec::Gif;
-    let audio = if info.audio.is_empty() || gif {
-        AudioPlan::None
-    } else if whole && info.audio.iter().all(|a| a.codec == "aac") {
-        AudioPlan::Copy
-    } else {
-        AudioPlan::Aac
-    };
+    let audio = precise_audio(info, target.codec, whole);
     // The whole file as a GIF: `.gif` already tells it from the original (`클립.gif`).
     let suffix = match (whole, codec_suffix(output)) {
         (true, "") if gif => String::new(),
@@ -723,6 +786,7 @@ pub fn plan_precise_trim(info: &MediaInfo, start: f64, end: f64, output: OutputC
         effects: None,
         finish: Finish::default(),
         first_audio: info.audio.first().map(|a| a.index),
+        audio_channels: info.audio.iter().map(|a| a.channels).collect(),
     })
 }
 
@@ -745,6 +809,7 @@ pub struct PreciseCutPlan {
     /// 프레임레이트 · GIF 크기, on the joined picture.
     pub finish: Finish,
     pub first_audio: Option<u32>,
+    pub audio_channels: Vec<Option<u32>>,
 }
 
 impl PreciseCutPlan {
@@ -762,6 +827,7 @@ impl PreciseCutPlan {
                 effects: self.effects.clone(),
                 finish: self.finish,
                 first_audio: self.first_audio,
+                audio_channels: self.audio_channels.clone(),
             }),
             _ => None,
         }
@@ -797,12 +863,13 @@ pub fn plan_precise_cut(info: &MediaInfo, removed: &[plan::Range], output: Outpu
         keep,
         codec: target.codec,
         ten_bit: target.ten_bit,
-        audio: if info.audio.is_empty() || target.codec == VideoCodec::Gif { AudioPlan::None } else { AudioPlan::Aac },
+        audio: precise_audio(info, target.codec, false),
         suffix: format!("_cut{}", codec_suffix(output)),
         extension: target.extension,
         effects: None,
         finish: Finish::default(),
         first_audio: info.audio.first().map(|a| a.index),
+        audio_channels: info.audio.iter().map(|a| a.channels).collect(),
     })
 }
 
@@ -812,7 +879,7 @@ pub fn plan_precise_cut(info: &MediaInfo, removed: &[plan::Range], output: Outpu
 pub fn exports_with(encoder: &str) -> bool {
     matches!(
         encoder,
-        "libx264" | "libx265" | "libsvtav1" | "hevc_videotoolbox" | "hevc_nvenc" | "hevc_qsv" | "hevc_amf"
+        "libx264" | "libx265" | "libsvtav1" | "libvpx-vp9" | "hevc_videotoolbox" | "hevc_nvenc" | "hevc_qsv" | "hevc_amf"
     )
 }
 
@@ -828,6 +895,10 @@ pub fn quality_values(encoder: &str) -> Option<[u32; 3]> {
         "libx265" => [20, 24, 28],
         "libx264" => [20, 24, 27],
         "libsvtav1" => [28, 38, 48],
+        // VP9 CRF (0–63, with `-b:v 0`), 2026-11-30 on four synthetic 1080p30 clips only (FFmpeg 9.1,
+        // sweep 16–56): the closest to x265 20 · 24 · 28 in mean VMAF (Δ −0.18 · −0.10 · −0.56, size
+        // 0.95 · 0.76 · 0.71 of x265's). To measure again on the public clips (docs/PROGRESS.md).
+        "libvpx-vp9" => [32, 40, 48],
         "hevc_videotoolbox" => [68, 60, 54],
         "hevc_nvenc" | "hevc_qsv" | "hevc_amf" => [22, 26, 30],
         _ => return None,
@@ -863,6 +934,16 @@ pub fn video_encoder_args_at(encoder: &str, value: u32, ten_bit: bool) -> Result
         // H.264 for "원본 유지": always 8-bit (10-bit H.264 plays almost nowhere).
         "libx264" => a.extend(["-crf".into(), q.clone(), "-preset".into(), "medium".into(), "-pix_fmt".into(), "yuv420p".into()]),
         "libsvtav1" => a.extend(["-crf".into(), q.clone(), "-preset".into(), "8".into(), "-pix_fmt".into(), yuv420.into()]),
+        // Constant quality (`-b:v 0`), `good` at speed 4 with row threads: about real time for 1080p
+        // where `best` would take many times longer. 10 bits is profile 2.
+        "libvpx-vp9" => {
+            a.extend(["-crf".into(), q.clone(), "-b:v".into(), "0".into(), "-deadline".into(), "good".into()]);
+            a.extend(["-cpu-used".into(), "4".into(), "-row-mt".into(), "1".into()]);
+            if ten_bit {
+                a.extend(["-profile:v".into(), "2".into()]);
+            }
+            a.extend(["-pix_fmt".into(), yuv420.into()]);
+        }
         // Constant quality needs Apple Silicon; on Intel Macs this fails and the job falls back to libx265.
         "hevc_videotoolbox" => {
             a.extend(["-q:v".into(), q.clone()]);
@@ -1194,8 +1275,15 @@ pub fn precise_trim_args(
     if plan.seek.is_some() {
         a.extend(["-t".into(), precise_len(plan.duration).into()]);
     }
+    // A WebM's Opus is told each track's layout (opus_layout): the mixed track in the graph, the
+    // tracks mapped as they are as their own filter.
+    let opus = plan.audio == AudioPlan::Opus;
+    let channels = |k: usize| plan.audio_channels.get(k).copied().flatten();
     let mix = match (plan.audio, plan.first_audio) {
         (AudioPlan::None, _) | (_, None) => None,
+        (_, Some(first)) if opus => {
+            overlay_audio_graph(effects, &format!("0:{first}"), "fxmixr", 1, "").map(|g| format!("{g};[fxmixr]{}[fxmix]", opus_layout(channels(0))))
+        }
         (_, Some(first)) => overlay_audio_graph(effects, &format!("0:{first}"), "fxmix", 1, ""),
     };
     if pip {
@@ -1226,12 +1314,12 @@ pub fn precise_trim_args(
         a.extend(["-vf".into(), graph.into()]);
     }
     a.extend(KEEP_FRAME_TIMES.map(OsString::from));
-    match plan.audio {
-        AudioPlan::None => {}
-        AudioPlan::Copy => a.extend(["-c:a".into(), "copy".into()]),
-        AudioPlan::Aac => {
-            a.extend(AAC_ENCODER.map(OsString::from));
-            a.extend(["-b:a".into(), AUDIO_AAC_BITRATE.into()]);
+    a.extend(audio_encoder_args(plan.audio));
+    if opus {
+        // Output audio stream k is track k; with PiP sound, stream 0 is the mix (its layout is in the graph).
+        let first = if mix.is_some() { 1 } else { 0 };
+        for k in first..plan.audio_channels.len() {
+            a.extend([format!("-filter:a:{k}").into(), opus_layout(channels(k)).into()]);
         }
     }
     a.extend(["-map_metadata".into(), "0".into()]);
@@ -1357,10 +1445,18 @@ pub fn precise_cut_args(
     for local in &layers {
         a.extend(overlay_input_args(local.as_ref()));
     }
-    a.extend(["-filter_complex".into(), concat_graph(&plan.keep, video, audio, plan.effects.as_ref(), &plan.finish, &layers).into()]);
+    // A WebM's Opus takes the Vorbis channel layouts only: each joined track through `aformat`.
+    let opus = plan.audio == AudioPlan::Opus;
+    let mut graph = concat_graph(&plan.keep, video, audio, plan.effects.as_ref(), &plan.finish, &layers);
+    if opus {
+        for k in 0..audio.len() {
+            graph.push_str(&format!(";[a{k}]{}[ao{k}]", opus_layout(audio[k].channels)));
+        }
+    }
+    a.extend(["-filter_complex".into(), graph.into()]);
     a.extend(["-map".into(), "[v]".into()]);
     for k in 0..audio.len() {
-        a.extend(["-map".into(), format!("[a{k}]").into()]);
+        a.extend(["-map".into(), format!("[{}{k}]", if opus { "ao" } else { "a" }).into()]);
     }
     a.extend(video_encoder_args(encoder, quality, plan.ten_bit)?);
     let mp4 = is_mp4_family(output);
@@ -1369,8 +1465,7 @@ pub fn precise_cut_args(
     }
     a.extend(KEEP_FRAME_TIMES.map(OsString::from));
     if !audio.is_empty() {
-        a.extend(AAC_ENCODER.map(OsString::from));
-        a.extend(["-b:a".into(), AUDIO_AAC_BITRATE.into()]);
+        a.extend(audio_encoder_args(plan.audio));
     }
     for (k, track) in audio.iter().enumerate() {
         if let Some(lang) = track.language.as_deref().filter(|l| !l.is_empty() && *l != "und") {
@@ -1574,6 +1669,7 @@ impl Container {
         match codec {
             VideoCodec::Hevc => matches!(self, Container::Mp4 | Container::Mkv | Container::Mov),
             VideoCodec::Av1 => matches!(self, Container::Mp4 | Container::Mkv | Container::Webm),
+            VideoCodec::Vp9 => matches!(self, Container::Webm | Container::Mkv),
             VideoCodec::H264 => self != Container::Webm,
             VideoCodec::Gif => false,
         }
@@ -1648,6 +1744,26 @@ pub const OPUS_BITRATE: u32 = 128;
 /// nearest of these first (5.1(side) → 5.1: the side channels go to the back ones, same level).
 const OPUS_LAYOUTS: &str = "aformat=channel_layouts=mono|stereo|3.0|quad|5.0|5.1|6.1|7.1";
 
+/// The layout a WebM's Opus gets for a track of `channels`, one of the Vorbis ones ([`OPUS_LAYOUTS`];
+/// 5.1(side) → 5.1). One layout, not the list: the precise export's sound already passes `aresample`
+/// ([`AUDIO_FROM_ZERO`]), and with the list FFmpeg then picked the list's first — mono — for a 5.1
+/// cut and for a PiP mix (measured, FFmpeg 9.1; a lone `-af` with the list found 5.1). Unknown
+/// counts get the list.
+fn opus_layout(channels: Option<u32>) -> String {
+    let layout = match channels {
+        Some(1) => "mono",
+        Some(2) => "stereo",
+        Some(3) => "3.0",
+        Some(4) => "quad",
+        Some(5) => "5.0",
+        Some(6) => "5.1",
+        Some(7) => "6.1",
+        Some(8) => "7.1",
+        _ => return OPUS_LAYOUTS.to_string(),
+    };
+    format!("aformat=channel_layouts={layout}")
+}
+
 /// The convert screen's settings that shape the FFmpeg command (the encoder and quality are
 /// chosen next to it, as for the precise export).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -1687,19 +1803,26 @@ fn scale_filter(size: [u32; 2]) -> String {
     format!("scale={}:{}", size[0], size[1])
 }
 
+/// 일괄 변환 writes H.264 · H.265 · AV1 · VP9 (never a GIF), in a container that holds it (the
+/// screen's settings, a preset).
+pub fn check_convert_codec(codec: VideoCodec, container: Container) -> Result<(), Msg> {
+    let label = match codec {
+        VideoCodec::Gif => return Err(Msg::ConvertCodecUnsupported),
+        VideoCodec::H264 => "H.264",
+        VideoCodec::Hevc => "H.265",
+        VideoCodec::Av1 => "AV1",
+        VideoCodec::Vp9 => "VP9",
+    };
+    if !container.holds(codec) {
+        return Err(Msg::CodecNotInContainer { codec: label.to_string(), container: container.extension().to_uppercase() });
+    }
+    Ok(())
+}
+
 /// 일괄 변환 of one file: codec, bit depth, size and audio from `opts`.
 pub fn plan_convert(info: &MediaInfo, opts: &ConvertOptions) -> Result<ConvertPlan, Msg> {
     let video = info.video.as_ref().ok_or(Msg::ConvertNeedsVideo)?;
-    if matches!(opts.codec, VideoCodec::H264 | VideoCodec::Gif) {
-        return Err(Msg::ConvertCodecUnsupported);
-    }
-    if !opts.container.holds(opts.codec) {
-        let codec = if opts.codec == VideoCodec::Hevc { "H.265" } else { "AV1" };
-        return Err(Msg::CodecNotInContainer {
-            codec: codec.to_string(),
-            container: opts.container.extension().to_uppercase(),
-        });
-    }
+    check_convert_codec(opts.codec, opts.container)?;
     if !(info.duration.is_finite() && info.duration > 0.0) {
         return Err(Msg::DurationUnknown);
     }
@@ -1720,7 +1843,7 @@ pub fn plan_convert(info: &MediaInfo, opts: &ConvertOptions) -> Result<ConvertPl
     };
     Ok(ConvertPlan {
         codec: opts.codec,
-        ten_bit: opts.ten_bit || video.wants_ten_bit(),
+        ten_bit: opts.codec.holds_ten_bit() && (opts.ten_bit || video.wants_ten_bit()),
         fps: plan_frame_rate(video, opts.frame_rate, false)?,
         scale,
         size,
@@ -2165,6 +2288,90 @@ mod tests {
                 "/v/제주 여행_trim_h265.part.mp4",
             ]
         );
+    }
+
+    /// VP9 goes in a WebM with Opus sound: no `hvc1`, no faststart (MP4 only), libvpx at constant
+    /// quality; a 10-bit HDR source is VP9 profile 2.
+    #[test]
+    fn precise_trim_snapshot_vp9_webm() {
+        let info = clip("/v/제주 여행.mov", "h264", &["aac"]);
+        let plan = plan_precise_trim(&info, 2.0, 5.0, OutputCodec::Vp9).unwrap();
+        assert_eq!((plan.codec, plan.suffix.as_str(), plan.extension.as_str(), plan.audio, plan.ten_bit), (VideoCodec::Vp9, "_trim_vp9", "webm", AudioPlan::Opus, false));
+        let v = info.video.as_ref().unwrap();
+        let a = precise_trim_args(Path::new("/v/제주 여행.mov"), v, &plan, "libvpx-vp9", Quality::Balanced, Path::new("/v/제주 여행_trim_vp9.part.webm")).unwrap();
+        let q = quality_values("libvpx-vp9").unwrap()[1].to_string();
+        assert_eq!(
+            strs(&a),
+            vec![
+                "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-y",
+                "-ss", "2.000000", "-i", "/v/제주 여행.mov", "-t", "2.999000",
+                "-map", "0:0", "-map", "0:a?",
+                "-c:v", "libvpx-vp9", "-crf", &q, "-b:v", "0", "-deadline", "good", "-cpu-used", "4", "-row-mt", "1",
+                "-pix_fmt", "yuv420p",
+                "-fps_mode", "passthrough", "-enc_time_base:v", "1/90000",
+                "-c:a", "libopus", "-b:a", "128k",
+                "-filter:a:0", "aformat=channel_layouts=stereo",
+                "-map_metadata", "0",
+                "/v/제주 여행_trim_vp9.part.webm",
+            ]
+        );
+        // A 10-bit HDR source: profile 2, 10 bits. The whole of an Opus WebM: its sound copied.
+        let mut hdr = clip("/v/하늘.webm", "vp9", &["opus"]);
+        {
+            let v = hdr.video.as_mut().unwrap();
+            v.pix_fmt = Some("yuv420p10le".into());
+            v.hdr = true;
+        }
+        let plan = plan_precise_trim(&hdr, 0.0, 10.0, OutputCodec::Vp9).unwrap();
+        assert_eq!((plan.ten_bit, plan.audio, plan.suffix.as_str()), (true, AudioPlan::Copy, "_vp9"));
+        let a = strs(&precise_trim_args(Path::new("/v/하늘.webm"), hdr.video.as_ref().unwrap(), &plan, "libvpx-vp9", Quality::High, Path::new("/o.webm")).unwrap());
+        assert!(a.windows(4).any(|w| w == ["-profile:v", "2", "-pix_fmt", "yuv420p10le"]), "{a:?}");
+        assert!(a.windows(2).any(|w| w == ["-c:a", "copy"]), "{a:?}");
+        // AAC in a WebM is not copied: Opus.
+        assert_eq!(plan_precise_trim(&clip("/v/a.mp4", "h264", &["aac"]), 0.0, 10.0, OutputCodec::Vp9).unwrap().audio, AudioPlan::Opus);
+    }
+
+    /// H.264 chosen (간편 "메신저 · SNS 공유"): MP4, libx264, always 8 bits, AAC.
+    #[test]
+    fn precise_trim_snapshot_h264_mp4() {
+        let mut info = clip("/v/폰 영상.MOV", "hevc", &["aac"]);
+        info.video.as_mut().unwrap().pix_fmt = Some("yuv420p10le".into());
+        let plan = plan_precise_trim(&info, 1.0, 4.0, OutputCodec::H264).unwrap();
+        assert_eq!((plan.codec, plan.suffix.as_str(), plan.extension.as_str(), plan.audio, plan.ten_bit), (VideoCodec::H264, "_trim_h264", "mp4", AudioPlan::Aac, false));
+        let a = precise_trim_args(Path::new("/v/폰 영상.MOV"), info.video.as_ref().unwrap(), &plan, "libx264", Quality::Balanced, Path::new("/v/폰 영상_trim_h264.part.mp4")).unwrap();
+        assert_eq!(
+            strs(&a),
+            vec![
+                "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-y",
+                "-ss", "1.000000", "-i", "/v/폰 영상.MOV", "-t", "2.999000",
+                "-map", "0:0", "-map", "0:a?",
+                "-c:v", "libx264", "-crf", "24", "-preset", "medium", "-pix_fmt", "yuv420p",
+                "-fps_mode", "passthrough", "-enc_time_base:v", "1/90000",
+                "-c:a", "aac", "-aac_coder", "twoloop", "-b:a", "192k",
+                "-map_metadata", "0", "-movflags", "+faststart",
+                "/v/폰 영상_trim_h264.part.mp4",
+            ]
+        );
+        // A cut to VP9: every piece's sound encoded as Opus.
+        let cut = plan_precise_cut(&info, &[plan::Range::new(2.0, 3.0)], OutputCodec::Vp9).unwrap();
+        assert_eq!((cut.audio, cut.suffix.as_str(), cut.extension.as_str()), (AudioPlan::Opus, "_cut_vp9", "webm"));
+        let a = strs(&precise_cut_args(Path::new("/v/폰 영상.MOV"), &info, &cut, "libvpx-vp9", Quality::Balanced, Path::new("/o.webm")).unwrap());
+        assert!(a.windows(4).any(|w| w == ["-c:a", "libopus", "-b:a", "128k"]) && !a.iter().any(|x| x == "aac"), "{a:?}");
+        // libopus refuses 5.1(side) (PROGRESS 알게 된 것 58): every joined track through aformat.
+        let graph = &a[a.iter().position(|x| x == "-filter_complex").unwrap() + 1];
+        assert!(graph.ends_with(";[a0]aformat=channel_layouts=stereo[ao0]"), "{graph}");
+        assert!(a.windows(2).any(|w| w == ["-map", "[ao0]"]) && !a.iter().any(|x| x == "-af"), "{a:?}");
+    }
+
+    /// 해상도 (a video's): the short side down to it, never up, even sides.
+    #[test]
+    fn video_scale_brings_the_short_side_down_only() {
+        assert_eq!(plan_video_scale([3840, 2160], Some(1080)), Ok(Some([1920, 1080])));
+        assert_eq!(plan_video_scale([1080, 1920], Some(720)), Ok(Some([720, 1280])), "portrait: the width is the short side");
+        assert_eq!(plan_video_scale([1918, 1080], Some(720)), Ok(Some([1278, 720])), "even");
+        assert_eq!(plan_video_scale([1280, 720], Some(1080)), Ok(None), "never larger");
+        assert_eq!(plan_video_scale([1920, 1080], None), Ok(None));
+        assert_eq!(plan_video_scale([1920, 1080], Some(10)), Err(Msg::OutputSizeInvalid { min: 64, max: effects::MAX_SIDE }));
     }
 
     #[test]
@@ -3264,10 +3471,27 @@ mod tests {
         let plan = |codec, container| plan_convert(&info, &opts(codec, container, Resolution::Source, AudioChoice::CopyOrAac, false));
         assert_eq!(plan(VideoCodec::Av1, Container::Mov).unwrap_err(), Msg::CodecNotInContainer { codec: "AV1".into(), container: "MOV".into() });
         assert_eq!(plan(VideoCodec::Hevc, Container::Webm).unwrap_err(), Msg::CodecNotInContainer { codec: "H.265".into(), container: "WEBM".into() });
-        assert_eq!(plan(VideoCodec::H264, Container::Mp4).unwrap_err(), Msg::ConvertCodecUnsupported);
-        for (codec, container) in [(VideoCodec::Hevc, Container::Mp4), (VideoCodec::Hevc, Container::Mkv), (VideoCodec::Hevc, Container::Mov), (VideoCodec::Av1, Container::Mp4), (VideoCodec::Av1, Container::Mkv), (VideoCodec::Av1, Container::Webm)] {
+        assert_eq!(plan(VideoCodec::Gif, Container::Mp4).unwrap_err(), Msg::ConvertCodecUnsupported);
+        assert_eq!(plan(VideoCodec::H264, Container::Webm).unwrap_err(), Msg::CodecNotInContainer { codec: "H.264".into(), container: "WEBM".into() });
+        assert_eq!(plan(VideoCodec::Vp9, Container::Mp4).unwrap_err(), Msg::CodecNotInContainer { codec: "VP9".into(), container: "MP4".into() });
+        for (codec, container) in [
+            (VideoCodec::Hevc, Container::Mp4),
+            (VideoCodec::Hevc, Container::Mkv),
+            (VideoCodec::Hevc, Container::Mov),
+            (VideoCodec::Av1, Container::Mp4),
+            (VideoCodec::Av1, Container::Mkv),
+            (VideoCodec::Av1, Container::Webm),
+            (VideoCodec::H264, Container::Mp4),
+            (VideoCodec::H264, Container::Mkv),
+            (VideoCodec::H264, Container::Mov),
+            (VideoCodec::Vp9, Container::Webm),
+            (VideoCodec::Vp9, Container::Mkv),
+        ] {
             assert!(plan(codec, container).is_ok(), "{codec:?} {container:?}");
         }
+        // H.264 stays 8-bit even when 10 bits are asked for.
+        assert!(!plan_convert(&info, &opts(VideoCodec::H264, Container::Mp4, Resolution::Source, AudioChoice::CopyOrAac, true)).unwrap().ten_bit);
+        assert!(plan_convert(&info, &opts(VideoCodec::Vp9, Container::Webm, Resolution::Source, AudioChoice::CopyOrAac, true)).unwrap().ten_bit);
         let mut no_video = info.clone();
         no_video.video = None;
         assert_eq!(plan_convert(&no_video, &opts(VideoCodec::Hevc, Container::Mp4, Resolution::Source, AudioChoice::CopyOrAac, false)).unwrap_err(), Msg::ConvertNeedsVideo);
