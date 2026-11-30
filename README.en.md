@@ -14,7 +14,7 @@ GodseonClip is a desktop app that **trims video losslessly in seconds** or **cut
 - Video is processed by **the FFmpeg 6.0+ you install** (not bundled — see [below](#before-you-start-install-ffmpeg))
 - UI in Korean and English
 
-> **Status:** built and verified on macOS (Apple Silicon). Installers are on [Releases](../../releases) — GitHub Actions builds all three OSes for every `v*` tag (Windows signed by SignPath Foundation, macOS not notarized yet). Windows and Ubuntu are not verified on real machines yet, and auto-update is the next phase.
+> **Status:** built and verified on macOS (Apple Silicon). Installers are on [Releases](../../releases) — GitHub Actions builds all three OSes for every `v*` tag (Windows signed by SignPath Foundation, macOS not notarized yet). Windows and Ubuntu are not verified on real machines yet. The app checks GitHub releases for a new version at start and tells you (you can turn that off) and Download opens it in your browser — installing updates inside the app is the next phase.
 >
 > The screenshots below show the Korean UI except the one above; button names are given in English in the text. The videos and logo in them are synthetic demo clips.
 
@@ -222,6 +222,7 @@ The settings button at the right end of the header.
 - The FFmpeg found: version · location · how it was installed, and features (libx264 · libx265 · SVT-AV1 · Opus · hardware encoders actually tested).
 - Install steps per OS (macOS · Windows · Ubuntu tabs) with copy buttons, and **Check Again**.
 - **Set the Path Yourself** — pick an ffmpeg you already have; once it checks out it's saved and tried first from the next start. If it disappears or drops below 6.0, the app goes back to searching automatically and tells you.
+- **App updates** — compares this version with the latest GitHub release. With a new one: **Download** (this OS's installer in your browser — on Linux, the release page) · **Release notes** · **Skip this version**; the header's settings button gets a dot and a notice shows at the bottom at start. Turn off **Check for a new version at start** and it only asks when you press **Check now** (one request to GitHub — [Privacy policy](PRIVACY.md)).
 - **Diagnostics** at the bottom is a developer check screen (file info · playback support · encoders · lossless trim).
 
 ### 11. Korean / English
@@ -294,7 +295,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 - Only files that GitHub Actions builds from this repository's source are signed, and an approver approves each release's signing request by hand.
 - Committers and reviewers: [afy0817](https://github.com/afy0817)
 - Approvers: [afy0817](https://github.com/afy0817)
-- Privacy: GodseonClip sends no information over the network — [Privacy policy](PRIVACY.md).
+- Privacy: GodseonClip sends no video, file or usage information over the network. At start it only asks GitHub whether there is a new version (you can turn that off) — [Privacy policy](PRIVACY.md).
 
 ## License
 

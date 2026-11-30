@@ -14,7 +14,7 @@ GodseonClip은 영상을 **원본 그대로 빠르게 자르거나**(무손실),
 - 영상 처리는 **사용자가 설치한 FFmpeg 6.0 이상**으로 합니다 (앱에 넣지 않음 — [아래](#준비-ffmpeg-설치))
 - 화면은 한국어 / 영어
 
-> **지금 상태:** macOS(Apple Silicon)에서 만들고 검증했습니다. 설치 파일은 [Releases](../../releases)에서 받습니다 — `v*` 태그마다 GitHub Actions가 세 OS를 빌드합니다 (Windows는 SignPath Foundation 서명, macOS는 아직 공증 전). Windows · Ubuntu는 실기기 검증 전이고, 자동 업데이트는 다음 단계입니다.
+> **지금 상태:** macOS(Apple Silicon)에서 만들고 검증했습니다. 설치 파일은 [Releases](../../releases)에서 받습니다 — `v*` 태그마다 GitHub Actions가 세 OS를 빌드합니다 (Windows는 SignPath Foundation 서명, macOS는 아직 공증 전). Windows · Ubuntu는 실기기 검증 전입니다. 새 버전은 켤 때 GitHub 릴리즈에서 확인해 알려 주고(설정에서 끌 수 있음) 받기는 브라우저로 — 앱 안에서 바로 설치하는 자동 업데이트는 다음 단계입니다.
 >
 > 아래 화면의 영상 · 로고는 설명용으로 합성한 데모 클립입니다.
 
@@ -222,6 +222,7 @@ H.264 · H.265 · AV1로 정밀 내보내기를 할 때도 **프레임레이트*
 - 찾은 FFmpeg의 버전 · 위치 · 설치 경로, 기능 목록(libx264 · libx265 · SVT-AV1 · Opus · 하드웨어 인코더 실측 결과).
 - OS별 설치 방법(macOS · Windows · Ubuntu 탭)과 복사 버튼, **다시 검사**.
 - **직접 경로 지정** — 이미 받아 둔 ffmpeg를 고르면 확인 후 저장해 다음 실행부터 먼저 씁니다. 사라지거나 6.0보다 낮아지면 자동 탐색으로 돌아가며 알려 줍니다.
+- **앱 업데이트** — 지금 버전과 GitHub의 최신 릴리즈를 견줍니다. 새 버전이 있으면 **받기**(이 OS의 설치 파일을 브라우저로 — Linux는 릴리즈 페이지) · **릴리즈 노트** · **이 버전 건너뛰기**, 헤더 설정 버튼에 점이 붙고 켤 때 화면 아래에 알림이 뜹니다. **켤 때 새 버전 확인**을 끄면 **지금 확인**을 누를 때만 묻습니다 (GitHub에 요청 하나 — [개인정보처리방침](PRIVACY.md)).
 - 아래쪽 **진단**은 개발용 검증 화면(파일 정보 · 재생 호환 · 인코더 · 무손실 자르기 점검)입니다.
 
 ### 11. 한국어 / English
@@ -296,7 +297,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 - 서명하는 파일은 이 저장소의 소스로 GitHub Actions가 빌드한 것뿐이고, 릴리즈마다 승인자가 서명 요청을 직접 승인합니다.
 - Committers and reviewers: [afy0817](https://github.com/afy0817)
 - Approvers: [afy0817](https://github.com/afy0817)
-- 개인정보: GodseonClip은 네트워크로 어떤 정보도 보내지 않습니다 — [개인정보처리방침](PRIVACY.md).
+- 개인정보: GodseonClip은 영상 · 파일 · 사용 정보를 네트워크로 보내지 않습니다. 켤 때 GitHub에 새 버전이 있는지만 묻습니다 (설정에서 끌 수 있음) — [개인정보처리방침](PRIVACY.md).
 
 ## 라이선스
 

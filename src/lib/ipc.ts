@@ -144,6 +144,16 @@ export interface LanguageInfo {
   notice: Msg | null;
 }
 
+/** settings::UpdateSettings — what the update check needs (the check is one GitHub request from the UI). */
+export interface UpdateSettings {
+  /** This app's version ("1.2.0"). */
+  current: string;
+  /** 켤 때 새 버전 확인. */
+  auto: boolean;
+  /** 이 버전 건너뛰기. */
+  skipped: string | null;
+}
+
 export interface PlatformInfo {
   os: string; // "macos" | "windows" | "linux"
   arch: string;
@@ -807,6 +817,11 @@ export const api = {
    * started for them. Called when the window opens and on each quick-convert.
    */
   takeQuickConverts: () => invoke<QuickConvert | null>("take_quick_converts"),
+  /** 업데이트 확인: this app's version, 켤 때 확인, the skipped version. */
+  updateSettings: () => invoke<UpdateSettings>("update_settings"),
+  setUpdateCheck: (auto: boolean) => invoke<UpdateSettings>("set_update_check", { auto }),
+  /** 이 버전 건너뛰기 (null: clear it). */
+  skipUpdate: (version: string | null) => invoke<UpdateSettings>("skip_update", { version }),
   /** The main window's UI rendered: it shows (it starts hidden), unless the app was started for the small 변환 창. */
   mainUiReady: () => invoke<void>("main_ui_ready"),
   /** 확인 · 닫기 of the small 변환 창 (what still runs of it is canceled; an app started for it ends). */
