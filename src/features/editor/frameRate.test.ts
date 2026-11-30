@@ -8,7 +8,7 @@ import { en } from "../../lib/i18n/en.ts";
 import { ko } from "../../lib/i18n/ko.ts";
 import { itemTags, waitingLine } from "../queue/queueView.ts";
 import { DEFAULT_CONVERT, planNotes } from "../convert/convertView.ts";
-import { DEFAULT_EXPORT, encoderFor, encoderLine, predictedExportName, requestOptions, saveNote } from "./exportOptions.ts";
+import { DEFAULT_EXPORT, encoderFor, encoderLine, predictedExportName, removesAudio, requestOptions, saveNote } from "./exportOptions.ts";
 import { clampRate, gifScale, gifSizeButtons, rateButtons, rateNote, ratePossible, rateText, resultRate, sourceRate } from "./frameRate.ts";
 
 function video(fps: number | null, avgFps: number | null = fps, patch: Partial<VideoStream> = {}): VideoStream {
@@ -91,11 +91,15 @@ test("a GIF export: its name, what is sent, its line", () => {
   assert.equal(predictedExportName(info, gif, false), "제주 여행_trim.gif");
   assert.equal(predictedExportName(info, gif, true), "제주 여행.gif", "the whole file: .gif tells it apart");
   assert.equal(predictedExportName(info, gif, false, "cut"), "제주 여행_cut.gif");
-  assert.deepEqual(requestOptions(gif), { mode: "precise", codec: "gif", quality: "balanced", frameRate: 15, gifShort: 360 });
+  assert.deepEqual(requestOptions(gif), { mode: "precise", codec: "gif", quality: "balanced", frameRate: 15, gifShort: 360, removeAudio: false });
   // A video sends its own rate and no GIF 크기; 무손실 sends neither.
   const hevc = { ...gif, codec: "hevc" as const, frameRate: 30 };
-  assert.deepEqual(requestOptions(hevc), { mode: "precise", codec: "hevc", quality: "balanced", frameRate: 30, gifShort: null });
-  assert.deepEqual(requestOptions({ ...hevc, mode: "lossless", codec: "source" }), { mode: "lossless", codec: "source", quality: "balanced", frameRate: null, gifShort: null });
+  assert.deepEqual(requestOptions(hevc), { mode: "precise", codec: "hevc", quality: "balanced", frameRate: 30, gifShort: null, removeAudio: false });
+  assert.deepEqual(requestOptions({ ...hevc, mode: "lossless", codec: "source" }), { mode: "lossless", codec: "source", quality: "balanced", frameRate: null, gifShort: null, removeAudio: false });
+  // 소리 제거 goes with 무손실 and 정밀; a GIF has no sound to take out.
+  assert.equal(requestOptions({ ...hevc, removeAudio: true }).removeAudio, true);
+  assert.equal(requestOptions({ ...hevc, mode: "lossless", codec: "source", removeAudio: true }).removeAudio, true);
+  assert.equal(requestOptions({ ...gif, removeAudio: true }).removeAudio, false);
   // No encoder test needed: the line is there before the encoders are known.
   assert.equal(encoderFor(null, "gif")?.label, "GIF");
   assert.equal(encoderLine(ko, info, gif, null), ko.encoderLine.gif);
@@ -217,4 +221,22 @@ test("the export footer's line: 무손실 size, 정밀 changes, a GIF's own size
   assert.equal(saveNote(ko, info, gif, [1080, 1080], [1080, 1080], null), w.saveNoteGif("360 × 360 · 15fps"));
   assert.equal(saveNote(ko, info, { ...gif, gifShort: null, gifRate: null }, null, [1920, 1080], null), w.saveNoteGif("1920 × 1080 · 50fps"));
   assert.equal(saveNote(en, info, gif, null, [1920, 1080], null), en.exportPanel.saveNoteGif("640 × 360 · 15 fps"));
+});
+
+test("소리 제거 changes the footer's line only when the source has sound and the result is not a GIF", () => {
+  const w = ko.exportPanel;
+  const silent = media("폰 영상.mp4", video(60));
+  const loud = { ...silent, audio: [{ index: 1, codec: "aac", startTime: 0, channels: 2, sampleRate: 48000, language: null }] };
+  const quiet = { ...DEFAULT_EXPORT, removeAudio: true };
+  assert.equal(removesAudio(loud, quiet), true);
+  assert.equal(removesAudio(silent, quiet), false, "nothing to take out");
+  assert.equal(removesAudio(null, quiet), false);
+  assert.equal(removesAudio(loud, DEFAULT_EXPORT), false);
+  assert.equal(removesAudio(loud, { ...quiet, mode: "precise", codec: "gif" }), false, "a GIF has none");
+  assert.equal(saveNote(ko, loud, quiet, null, [1920, 1080], "12 MB"), w.saveNoteLosslessMuted("12 MB"));
+  assert.equal(saveNote(ko, silent, quiet, null, [1920, 1080], "12 MB"), w.saveNoteLossless("12 MB"));
+  const precise = { ...quiet, mode: "precise" as const, codec: "hevc" as const };
+  assert.equal(saveNote(ko, loud, precise, null, [1920, 1080], null), w.saveNotePreciseWith("소리 없음"));
+  assert.equal(saveNote(ko, loud, { ...precise, frameRate: 30 }, [1280, 720], [1280, 720], null), w.saveNotePreciseWith("1280 × 720 · 30fps · 소리 없음"));
+  assert.equal(saveNote(en, loud, precise, null, [1920, 1080], null), en.exportPanel.saveNotePreciseWith("no sound"));
 });

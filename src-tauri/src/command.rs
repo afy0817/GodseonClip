@@ -135,22 +135,24 @@ fn is_mp4_family(path: &Path) -> bool {
 /// `-ss` and `-t` go out with [`exact_secs`] so a frame start passed in stays the first frame and
 /// the frame at the end stays out.
 ///
-/// Maps the chosen video stream and every audio stream; data tracks (e.g. iPhone metadata) are
-/// left out because many muxers reject them.
+/// Maps the chosen video stream and, with `audio`, every audio stream (소리 제거 leaves them out);
+/// data tracks (e.g. iPhone metadata) are left out because many muxers reject them.
 pub fn lossless_trim_args(
     input: &Path,
     video_index: Option<u32>,
+    audio: bool,
     start: f64,
     duration: f64,
     output: &Path,
 ) -> Vec<OsString> {
-    stream_copy_args(input, video_index, start, duration, output, is_mp4_family(output))
+    stream_copy_args(input, video_index, audio, start, duration, output, is_mp4_family(output))
 }
 
 /// [`lossless_trim_args`]; `faststart` moves the MP4 index to the front (a second pass over the file).
 fn stream_copy_args(
     input: &Path,
     video_index: Option<u32>,
+    audio: bool,
     start: f64,
     duration: f64,
     output: &Path,
@@ -164,7 +166,10 @@ fn stream_copy_args(
         Some(i) => format!("0:{i}"),
         None => "0:v:0?".to_string(),
     };
-    a.extend(["-map".into(), video_map.into(), "-map".into(), "0:a?".into()]);
+    a.extend(["-map".into(), video_map.into()]);
+    if audio {
+        a.extend(["-map".into(), "0:a?".into()]);
+    }
     a.extend(["-c".into(), "copy".into(), "-map_metadata".into(), "0".into()]);
     if faststart {
         a.extend(["-movflags".into(), "+faststart".into()]);
@@ -217,6 +222,9 @@ pub struct LosslessCutPlan {
     pub exact_start: bool,
     /// Playing length of the result, without the frames a B-frame source brings past OUT.
     pub length: f64,
+    /// Every piece copies the source's audio too; false when it has none (or 소리 제거 planned it
+    /// as if it had none).
+    pub audio: bool,
 }
 
 /// 구간 제거 by stream copy: the kept ranges ([`plan::keep_from_removed`], as [`plan_precise_cut`]),
@@ -277,13 +285,13 @@ pub fn plan_lossless_cut(info: &MediaInfo, keyframes: &[f64], removed: &[plan::R
         }
     }
     let length = pieces.iter().map(|p| (p.seek + p.duration - p.visible_start).max(0.0)).sum();
-    Ok(LosslessCutPlan { pieces, kept_removals, exact_start, length })
+    Ok(LosslessCutPlan { pieces, kept_removals, exact_start, length, audio: !info.audio.is_empty() })
 }
 
 /// Stream copy of one piece into the scratch folder. As [`lossless_trim_args`], without faststart
 /// (the piece is read once, by the concat step).
-pub fn lossless_piece_args(input: &Path, video_index: Option<u32>, piece: &LosslessPiece, output: &Path) -> Vec<OsString> {
-    stream_copy_args(input, video_index, piece.seek, piece.duration, output, false)
+pub fn lossless_piece_args(input: &Path, video_index: Option<u32>, audio: bool, piece: &LosslessPiece, output: &Path) -> Vec<OsString> {
+    stream_copy_args(input, video_index, audio, piece.seek, piece.duration, output, false)
 }
 
 /// Scratch folder of a lossless cut, next to the result (the same disk, which holds the result
@@ -1889,6 +1897,7 @@ mod tests {
         let a = lossless_trim_args(
             Path::new("/v/제주 여행.mov"),
             Some(0),
+            true,
             65.4,
             434.6,
             Path::new("/v/제주 여행_trim.part.mov"),
@@ -1899,6 +1908,22 @@ mod tests {
                 "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-y",
                 "-ss", "65.400000", "-i", "/v/제주 여행.mov", "-t", "434.600000",
                 "-map", "0:0", "-map", "0:a?", "-c", "copy", "-map_metadata", "0",
+                "-movflags", "+faststart",
+                "/v/제주 여행_trim.part.mov",
+            ]
+        );
+    }
+
+    /// 소리 제거: only the video is copied (no `-map 0:a?`, so no audio stream is picked either).
+    #[test]
+    fn lossless_trim_without_audio_maps_the_video_only() {
+        let a = lossless_trim_args(Path::new("/v/제주 여행.mov"), Some(0), false, 65.4, 434.6, Path::new("/v/제주 여행_trim.part.mov"));
+        assert_eq!(
+            strs(&a),
+            vec![
+                "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-y",
+                "-ss", "65.400000", "-i", "/v/제주 여행.mov", "-t", "434.600000",
+                "-map", "0:0", "-c", "copy", "-map_metadata", "0",
                 "-movflags", "+faststart",
                 "/v/제주 여행_trim.part.mov",
             ]
@@ -1926,14 +1951,14 @@ mod tests {
 
     #[test]
     fn lossless_trim_sends_frame_exact_times() {
-        let a = strs(&lossless_trim_args(Path::new("a.mp4"), Some(0), 7355.0 / 30.0, 6350.0 / 30.0, Path::new("a_trim.part.mp4")));
+        let a = strs(&lossless_trim_args(Path::new("a.mp4"), Some(0), true, 7355.0 / 30.0, 6350.0 / 30.0, Path::new("a_trim.part.mp4")));
         assert_eq!(a[7..9], ["-ss", "245.166666"]);
         assert_eq!(a[11..13], ["-t", "211.666666"]);
     }
 
     #[test]
     fn mkv_output_has_no_movflags() {
-        let a = strs(&lossless_trim_args(Path::new("a.mkv"), None, 0.0, 5.0, Path::new("a_trim.part.mkv")));
+        let a = strs(&lossless_trim_args(Path::new("a.mkv"), None, true, 0.0, 5.0, Path::new("a_trim.part.mkv")));
         assert!(!a.iter().any(|s| s == "-movflags"));
         assert!(!a.iter().any(|s| s == "-avoid_negative_ts"), "see the lossless_trim_args doc comment");
         assert!(a.contains(&"0:v:0?".to_string()));
@@ -2920,6 +2945,23 @@ mod tests {
         assert_eq!(cut(&no_video, &GOP2, &[rr(1.0, 2.0)]), Msg::CutNeedsVideo);
     }
 
+    /// A lossless cut's pieces copy the audio exactly when the planned file has some (소리 제거
+    /// plans the file as if it had none).
+    #[test]
+    fn lossless_cut_pieces_carry_the_audio_when_there_is_some() {
+        let silent = plan_lossless_cut(&media(MOV, 2), &GOP2, &[rr(1.0, 2.4)]).unwrap();
+        assert!(!silent.audio);
+        let mut with_sound = media(MOV, 2);
+        with_sound.audio = vec![audio("aac")];
+        let p = plan_lossless_cut(&with_sound, &GOP2, &[rr(1.0, 2.4)]).unwrap();
+        assert!(p.audio);
+        let piece = Path::new("/v/.godseon-cut-77-1/piece-001.mp4");
+        let muted = strs(&lossless_piece_args(Path::new("/v/제주 여행 0412.mp4"), Some(0), silent.audio, &silent.pieces[1], piece));
+        assert!(!muted.iter().any(|s| s == "0:a?"), "{muted:?}");
+        let kept = strs(&lossless_piece_args(Path::new("/v/제주 여행 0412.mp4"), Some(0), p.audio, &p.pieces[1], piece));
+        assert!(kept.windows(2).any(|w| w == ["-map", "0:a?"]), "{kept:?}");
+    }
+
     #[test]
     fn lossless_piece_and_concat_snapshot() {
         let p = plan_lossless_cut(&media(MOV, 2), &GOP2, &[rr(1.0, 2.4)]).unwrap();
@@ -2929,7 +2971,7 @@ mod tests {
         // Joined paths take the platform's separator (`/v\.godseon-cut-77-1\piece-001.mp4` on Windows).
         let list = scratch.join("list.txt");
         assert_eq!(
-            strs(&lossless_piece_args(Path::new("/v/제주 여행 0412.mp4"), Some(0), &p.pieces[1], &piece)),
+            strs(&lossless_piece_args(Path::new("/v/제주 여행 0412.mp4"), Some(0), true, &p.pieces[1], &piece)),
             vec![
                 "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-y",
                 "-ss", "2.000000", "-i", "/v/제주 여행 0412.mp4", "-t", "8.000000",

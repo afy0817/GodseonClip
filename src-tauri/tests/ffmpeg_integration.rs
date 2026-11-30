@@ -156,7 +156,7 @@ fn lossless_trim_keeps_sync_and_lands_where_promised() {
             let label = format!("{} from {start}", source.file_name().unwrap().to_string_lossy());
             let tp = command::plan_lossless_trim(&info, &kf, start, start + 3.0).unwrap();
             let (final_path, part) = command::output_paths(source, "_trim");
-            let args = command::lossless_trim_args(source, Some(video.index), tp.seek, tp.duration, &part);
+            let args = command::lossless_trim_args(source, Some(video.index), true, tp.seek, tp.duration, &part);
             let (finished, progress_events) = run_job(&ff, args, tp.duration, &part, &final_path);
 
             assert!(finished.ok, "{label}: job failed: {:?}", finished.error);
@@ -228,7 +228,7 @@ fn lossless_trim_shows_exactly_the_frames_between_in_and_out() {
             let (start, end) = (first as f64 / 30.0, stop as f64 / 30.0);
             let tp = command::plan_lossless_trim(&info, &kf, start, end).unwrap();
             let (final_path, part) = command::output_paths(source, "_trim");
-            let args = command::lossless_trim_args(source, Some(video.index), tp.seek, tp.duration, &part);
+            let args = command::lossless_trim_args(source, Some(video.index), true, tp.seek, tp.duration, &part);
             let (finished, _) = run_job(&ff, args, tp.duration, &part, &final_path);
             assert!(finished.ok, "{label}: job failed: {:?}", finished.error);
 
@@ -1009,7 +1009,7 @@ fn start_lossless_cut(
         let _ = tx.send(e);
     };
     if let [piece] = plan.pieces.as_slice() {
-        let args = command::lossless_trim_args(source, Some(video.index), piece.seek, piece.duration, &part);
+        let args = command::lossless_trim_args(source, Some(video.index), true, piece.seek, piece.duration, &part);
         let id = jobs.start(&program, args, piece.duration, part, final_path.clone(), send).unwrap();
         return (id, rx, plan, final_path, None);
     }
@@ -1435,7 +1435,7 @@ fn exports_stay_frame_exact_at_ntsc_film_and_variable_rates() {
             let kf = times.keyframes.clone();
             let tp = command::plan_lossless_trim(&info, &kf, at(first), at(stop)).unwrap();
             let (final_path, part) = command::output_paths(&source, "_trim");
-            let args = command::lossless_trim_args(&source, Some(video.index), tp.seek, tp.duration, &part);
+            let args = command::lossless_trim_args(&source, Some(video.index), true, tp.seek, tp.duration, &part);
             let (finished, _) = run_job(&ff, args, tp.duration, &part, &final_path);
             assert!(finished.ok, "{label}: job failed: {:?}", finished.error);
             let out: Vec<String> = frames_by_pts(&ff, &final_path).into_iter().map(|(_, md5)| md5).collect();
@@ -1523,6 +1523,7 @@ fn queue_export(
         effects: Default::default(),
         frame_rate: None,
         gif_short: None,
+        remove_audio: false,
     };
     let prepared = export::prepare(ff, &info, &kf, &req, x265_only).unwrap();
     queue.add(|taken| prepared.into_task(taken)).unwrap()
@@ -2642,6 +2643,7 @@ fn export_with_effects(
         effects: e,
         frame_rate: None,
         gif_short: None,
+        remove_audio: false,
     };
     let prepared = export::prepare(ff, &info, &kf, &req, report).unwrap();
     let summary = prepared.summary().clone();
@@ -3697,6 +3699,7 @@ fn export_request(source: &Path, edit: Edit, codec: command::OutputCodec, qualit
         effects: Default::default(),
         frame_rate,
         gif_short,
+        remove_audio: false,
     }
 }
 
@@ -4095,5 +4098,70 @@ fn gif_presets_trade_colors_for_size_and_keep_every_frame_whole() {
     assert!(high_worst <= 1.0 && balanced_worst <= 1.0 && small_worst <= 2.0, "worst errors {high_worst:.2} · {balanced_worst:.2} · {small_worst:.2}");
     assert!(high_mean <= small_mean, "고화질 {high_mean:.2} vs 작은 용량 {small_mean:.2}");
     assert!(leftovers(&dir).is_empty(), "{:?}", leftovers(&dir));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// ---------------------------------------------------------------------------------------------
+// 소리 제거
+
+/// 소리 제거 as the editor sends it, through the queue: 무손실 · 정밀 × 자르기 · 구간 제거 of a clip
+/// with sound each leave a result with its video and no audio track, as long as the same export
+/// with sound.
+#[test]
+#[ignore = "needs FFmpeg 6.0+ installed"]
+fn remove_audio_leaves_a_result_without_sound() {
+    let ff = ffmpeg_or_panic();
+    let dir = temp_dir("remove-audio");
+    let clip = dir.join("소리 뺄 클립 01.mp4");
+    make_clip(&ff, &clip);
+    let (info, kf) = opened(&ff, &clip);
+    assert_eq!(info.audio.len(), 1, "the clip has sound");
+    let (queue, jobs, rx) = new_queue(2);
+    use command::OutputCodec::{Hevc, Source};
+    use ExportMode::{Lossless, Precise};
+    let cut = Edit::Cut { removed: vec![plan::Range::new(1.5, 2.5), plan::Range::new(6.2, 7.0)] };
+    let trim = Edit::Trim { start: 2.0, end: 6.0 };
+    let cases = [
+        ("무손실 자르기", trim.clone(), Lossless, Source),
+        ("무손실 구간 제거", cut.clone(), Lossless, Source),
+        ("정밀 자르기", trim, Precise, Hevc),
+        ("정밀 구간 제거", cut, Precise, Hevc),
+    ];
+    let mut items = Vec::new();
+    for (label, edit, mode, codec) in cases {
+        for remove_audio in [true, false] {
+            let req = ExportRequest {
+                path: clip.display().to_string(),
+                edit: edit.clone(),
+                mode,
+                codec,
+                quality: command::Quality::Balanced,
+                effects: Default::default(),
+                frame_rate: None,
+                gif_short: None,
+                remove_audio,
+            };
+            let prepared = export::prepare(&ff, &info, &kf, &req, x265_only).unwrap();
+            assert_eq!(prepared.summary().audio == command::AudioPlan::None, remove_audio, "{label}");
+            items.push((label, remove_audio, queue.add(|taken| prepared.into_task(taken)).unwrap().id));
+        }
+    }
+    let s = wait_queue(&rx, "eight exports", |s| items.iter().all(|(_, _, id)| item_of(s, *id).state.finished()));
+    let mut lengths = Vec::new();
+    for (label, remove_audio, id) in &items {
+        let done = item_of(&s, *id);
+        assert_eq!(done.state, ItemState::Done, "{label}: {:?} {:?}", done.error, done.log);
+        assert_eq!(done.info.remove_audio, *remove_audio, "{label}");
+        let out = PathBuf::from(&done.output);
+        let audio = stream_fields(&ff, &out, "a", "stream=codec_type");
+        assert_eq!(audio.is_empty(), *remove_audio, "{label} (소리 제거 {remove_audio}): audio streams «{audio}»");
+        assert_eq!(stream_fields(&ff, &out, "v", "stream=codec_type"), "codec_type=video", "{label}");
+        lengths.push(probe::probe(Path::new(&ff.ffprobe_path), &out).unwrap().duration);
+    }
+    // Without sound, each export plays as long as with it.
+    for (pair, case) in lengths.chunks(2).zip(items.chunks(2)) {
+        assert!((pair[0] - pair[1]).abs() < 0.1, "{}: {} vs {}", case[0].0, pair[0], pair[1]);
+    }
+    assert!(leftovers(&dir).is_empty() && jobs.running_count() == 0, "{:?}", leftovers(&dir));
     std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -28,10 +28,28 @@ import {
   typedBox,
   uprightSize,
 } from "./effects";
-import { FlipHIcon, FlipVIcon, InfoIcon, TurnLeftIcon, TurnRightIcon } from "./icons";
+import { CloseIcon, FlipHIcon, FlipVIcon, InfoIcon, TurnLeftIcon, TurnRightIcon } from "./icons";
 
-/** Why the section says something above its rows: effects switched the export to 정밀, or 무손실 turned them off. */
+/** Why the panel says something under its tabs: effects switched the export to 정밀, or 무손실 turned them off. */
 export type EffectsNote = "precise" | "off" | null;
+
+/**
+ * The note under the panel's tabs, whichever tab is shown: any 화면 효과 — a crop, a box to hide, a
+ * file put on top — switches the export to 정밀, and 무손실 (picked under 내보내기) turns them off.
+ */
+export function EffectsNoteBar({ note, onClose }: { note: Exclude<EffectsNote, null>; onClose: () => void }) {
+  const t = useT();
+  const w = t.effects;
+  return (
+    <div className={note === "precise" ? "ed-note info ed-panel-note" : "ed-note ed-panel-note"} role="status">
+      <InfoIcon />
+      <span>{note === "precise" ? w.toPrecise : w.turnedOff}</span>
+      <button type="button" className="ed-note-close" aria-label={t.panelTabs.closeNote} title={t.panelTabs.closeNote} onClick={onClose}>
+        <CloseIcon />
+      </button>
+    </div>
+  );
+}
 
 interface Props {
   /** The opened file's video; null without a file or without video. */
@@ -41,7 +59,6 @@ interface Props {
   /** The crop box last used, brought back when crop is turned on again. */
   remembered: Crop | null;
   planned: Planned;
-  note: EffectsNote;
   onChange: (e: Effects) => void;
 }
 
@@ -52,7 +69,7 @@ const FITS: Fit[] = ["contain", "cover", "stretch"];
  * 크기 (원본 · 1080p · 720p · 480p · 직접 with 맞춤 / 채움 / 늘림). The box itself is dragged on the
  * stage (CropBox). Every change goes through `onChange`, which switches the export to 정밀.
  */
-export function EffectsSection({ video, hasFile, effects: e, remembered, planned, note, onChange }: Props) {
+export function EffectsSection({ video, hasFile, effects: e, remembered, planned, onChange }: Props) {
   const t = useT();
   const w = t.effects;
   if (!video) {
@@ -91,13 +108,6 @@ export function EffectsSection({ video, hasFile, effects: e, remembered, planned
   return (
     <div className="ed-section">
       <Head t={t} any={!isNone({ ...e, masks: [], overlays: [] })} onReset={() => onChange({ ...e, crop: null, turn: 0, flipH: false, flipV: false, size: { kind: "source" } })} />
-
-      {note && (
-        <div className={note === "precise" ? "ed-note info" : "ed-note"} role="status">
-          <InfoIcon />
-          <span>{note === "precise" ? w.toPrecise : w.turnedOff}</span>
-        </div>
-      )}
 
       <div className="ed-group" role="group" aria-label={w.crop}>
         <div className="ed-fx-line">

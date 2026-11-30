@@ -615,7 +615,7 @@ pub fn lossless_cut_job(
     let mut pieces: Vec<(PathBuf, String, f64)> = Vec::with_capacity(plan.pieces.len());
     for (index, (piece, name)) in plan.pieces.iter().zip(names).enumerate() {
         let path = scratch.join(&name);
-        let args = command::lossless_piece_args(input, Some(video_index), piece, &path);
+        let args = command::lossless_piece_args(input, Some(video_index), plan.audio, piece, &path);
         lines.push(command::display_command(ffmpeg, &args));
         let folder = (index == 0).then(|| scratch.clone());
         steps.push(Step {

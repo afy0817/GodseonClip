@@ -395,6 +395,8 @@ export interface ExportRequest {
   frameRate: number | null;
   /** GIF 크기: a GIF's short side at most this (never larger); null: the picture's. Ignored for video. */
   gifShort: number | null;
+  /** 소리 제거: no audio track in the result (no PiP sound mixed in either); 무손실 · 정밀 alike. */
+  removeAudio: boolean;
 }
 
 export interface ExportSummary {
@@ -436,6 +438,8 @@ export interface ExportTask {
   mode: ExportMode;
   codec: OutputCodec;
   quality: Quality;
+  /** 소리 제거 took the source's audio out (false when it had none, or for a GIF). */
+  removeAudio: boolean;
   summary: ExportSummary;
 }
 
