@@ -23,6 +23,7 @@ import { formatBytes } from "../../lib/time.ts";
 import { wantsTenBit } from "../editor/exportOptions.ts";
 import { codecLabel, formatClock } from "../editor/format.ts";
 import { rateText, resultRate, VIDEO_RATES } from "../editor/frameRate.ts";
+import { scaledDuration, speedText, speedValue } from "../editor/speed.ts";
 
 export type { ConvertCodec };
 
@@ -36,6 +37,8 @@ export interface ConvertChoice {
   resolution: Resolution;
   /** 프레임레이트: at most this many fps (never more than a file has); null: 원본 유지. */
   frameRate: number | null;
+  /** 배속: 0.25–8×; null: 1× speed. */
+  speed: number | null;
   audio: AudioChoice;
   tenBit: boolean;
   /** 출력과 같은 코덱인 파일 건너뛰기. */
@@ -53,6 +56,7 @@ export const DEFAULT_CONVERT: ConvertChoice = {
   container: "mp4",
   resolution: "source",
   frameRate: null,
+  speed: null,
   audio: "copyOrAac",
   tenBit: false,
   skipSame: true,
@@ -136,6 +140,7 @@ export function toSettings(choice: ConvertChoice): ConvertSettings {
     audio: choice.audio,
     tenBit: choice.tenBit,
     frameRate: choice.frameRate,
+    speed: speedValue(choice.speed),
     encoder: choice.encoder,
     quality: choice.quality,
     outputDir: choice.outputDir,
@@ -299,7 +304,9 @@ export function planNotes(t: Messages, info: MediaInfo, choice: ConvertChoice): 
   const notes: string[] = [];
   const size = downscaledSize(v, choice.resolution);
   if (size) notes.push(t.queueView.scaledTo(size[0], size[1]));
-  const rate = resultRate(v, choice.frameRate, false);
+  const speed = speedValue(choice.speed);
+  if (speed !== null) notes.push(w.toSpeed(speedText(speed), formatClock(scaledDuration(info.duration, speed))));
+  const rate = resultRate(v, choice.frameRate, false, speed);
   if (rate !== null) notes.push(w.toFrameRate(rateText(rate)));
   if (v.hdr) notes.push(w.keepsHdr);
   else if (wantsTenBit(info)) notes.push(w.keepsTenBit);

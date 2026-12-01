@@ -8,6 +8,7 @@ import { say } from "../../lib/i18n/text.ts";
 // `.ts` so Node runs this module in `npm run test:ts` (queueView.test.ts).
 import { codecLabel } from "./format.ts";
 import { DEFAULT_GIF_RATE, DEFAULT_GIF_SHORT, gifScale, rateText, resultRate } from "./frameRate.ts";
+import { speedLabel, speedValue } from "./speed.ts";
 
 /** 자르기 (one kept range) or 구간 제거 (ranges to remove). */
 export type EditorMode = "trim" | "cut";
@@ -28,6 +29,8 @@ export interface ExportChoice {
   videoShort: number | null;
   /** 10비트 (정밀 H.265 · AV1 · VP9): 10 bits for an 8-bit source too. */
   tenBit: boolean;
+  /** 배속 (정밀): 0.25–8×; null: 1× speed. */
+  speed: number | null;
 }
 
 export const DEFAULT_EXPORT: ExportChoice = {
@@ -40,6 +43,7 @@ export const DEFAULT_EXPORT: ExportChoice = {
   removeAudio: false,
   videoShort: null,
   tenBit: false,
+  speed: null,
 };
 
 /** The codecs written in 10 bits when asked (command::VideoCodec::holds_ten_bit): not H.264, not a GIF. */
@@ -53,7 +57,7 @@ export function holdsTenBit(codec: VideoCodec): boolean {
  */
 export function requestOptions(
   choice: ExportChoice,
-): Pick<ExportRequest, "mode" | "codec" | "quality" | "frameRate" | "gifShort" | "removeAudio" | "videoShort" | "tenBit"> {
+): Pick<ExportRequest, "mode" | "codec" | "quality" | "frameRate" | "gifShort" | "removeAudio" | "videoShort" | "tenBit" | "speed"> {
   const gif = choice.codec === "gif";
   const precise = choice.mode === "precise";
   return {
@@ -65,6 +69,7 @@ export function requestOptions(
     removeAudio: choice.removeAudio && !gif,
     videoShort: precise && !gif ? choice.videoShort : null,
     tenBit: precise && choice.tenBit && choice.codec !== "source" && holdsTenBit(choice.codec),
+    speed: precise ? speedValue(choice.speed) : null,
   };
 }
 
@@ -177,17 +182,19 @@ export function encoderLine(t: Messages, info: MediaInfo, choice: ExportChoice, 
   return parts.join(" · ");
 }
 
-/** "1280 × 720 · 30fps" — what 정밀 changes about the picture; empty when nothing. */
-export function pictureNote(t: Messages, size: [number, number] | null, rate: number | null): string {
+/** "1280 × 720 · 2× · 30fps" — what 정밀 changes about the picture; empty when nothing. */
+export function pictureNote(t: Messages, size: [number, number] | null, rate: number | null, speed: number | null = null): string {
   const parts: string[] = [];
   if (size) parts.push(`${size[0]} × ${size[1]}`);
+  const s = speedValue(speed);
+  if (s !== null) parts.push(speedLabel(s));
   if (rate !== null) parts.push(t.queueView.fps(rateText(rate)));
   return parts.join(" · ");
 }
 
 /**
  * The line under the result's name (ExportFooter; the size to expect is the 크기 row above it,
- * exportSize.ts). 무손실: a stream copy, 소리 없음. 정밀: the result's size and frame rate when they
+ * exportSize.ts). 무손실: a stream copy, 소리 없음. 정밀: the result's size, speed and frame rate when they
  * change — `picture` (화면 효과's, null: the source's), and 소리 없음; a GIF always names its own,
  * from `shown` (the picture after the 화면 효과) made GIF 크기.
  */
@@ -197,10 +204,11 @@ export function saveNote(t: Messages, info: MediaInfo, choice: ExportChoice, pic
   if (choice.mode !== "precise") return muted ? w.saveNoteLosslessMuted : w.saveNoteLossless;
   const gif = choice.codec === "gif";
   const v = info.video;
-  const rate = v ? resultRate(v, gif ? choice.gifRate : choice.frameRate, gif) : null;
+  const speed = speedValue(choice.speed);
+  const rate = v ? resultRate(v, gif ? choice.gifRate : choice.frameRate, gif, speed) : null;
   // 해상도 brings the picture the 화면 효과 made down (the same rule as GIF 크기: the short side, never up).
   const size = gif && shown ? (gifScale(shown, choice.gifShort) ?? shown) : shown ? (gifScale(picture ?? shown, choice.videoShort) ?? picture) : picture;
-  const what = pictureNote(t, size, rate);
+  const what = pictureNote(t, size, rate, speed);
   if (gif) return w.saveNoteGif(what);
   const said = [what, muted ? w.muted : ""].filter((s) => s !== "").join(" · ");
   return said ? w.saveNotePreciseWith(said) : w.saveNotePrecise;

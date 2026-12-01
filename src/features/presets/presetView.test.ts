@@ -24,7 +24,7 @@ import {
   starButton,
 } from "./presetView.ts";
 
-const gif: ExportPreset = { mode: "precise", codec: "gif", quality: "small", frameRate: null, gifRate: 10, gifShort: 240, removeAudio: false, videoShort: null, tenBit: false };
+const gif: ExportPreset = { mode: "precise", codec: "gif", quality: "small", frameRate: null, gifRate: 10, gifShort: 240, removeAudio: false, videoShort: null, tenBit: false, speed: null };
 const named = <T>(name: string, settings: T): Named<T> => ({ name, settings });
 
 test("the editor's choices as a preset and back", () => {
@@ -35,7 +35,7 @@ test("the editor's choices as a preset and back", () => {
   // 무손실 keeps the codec, as the 방식 button does.
   assert.equal(exportChoiceOf({ ...gif, mode: "lossless" }).codec, "source");
   assert.ok(sameExport(exportPresetOf(choice), gif));
-  for (const [k, v] of Object.entries({ mode: "lossless", codec: "av1", quality: "high", frameRate: 30, gifRate: 15, gifShort: 360, removeAudio: true, videoShort: 720, tenBit: true })) {
+  for (const [k, v] of Object.entries({ mode: "lossless", codec: "av1", quality: "high", frameRate: 30, gifRate: 15, gifShort: 360, removeAudio: true, videoShort: 720, tenBit: true, speed: 2 })) {
     assert.ok(!sameExport(gif, { ...gif, [k]: v }), k);
   }
 });

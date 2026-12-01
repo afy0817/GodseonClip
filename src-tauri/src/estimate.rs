@@ -136,8 +136,10 @@ pub struct Want {
     pub path: String,
     pub key: String,
     pub program: PathBuf,
-    /// The length the size is for (the file's, or the export's result).
+    /// The length the size is for (the source file's, or the export's kept source length).
     pub duration: f64,
+    /// 배속 multiplier (1.0 when unchanged), so progress divides each stretch's length by it.
+    pub speed: f64,
     /// The stretches to try, on that length's timeline ([`sample_windows`]).
     pub windows: Vec<Range>,
     /// Of the files the test writes (the conversion's container).
@@ -169,6 +171,7 @@ pub fn want_for(path: &str, prepared: Prepared) -> Result<Want, Msg> {
         key,
         program: prepared.program().to_path_buf(),
         duration: prepared.duration(),
+        speed: prepared.speed(),
         windows,
         extension: prepared.container().extension().to_string(),
         labels: prepared.encoder_labels(),
@@ -185,12 +188,13 @@ pub fn want_for_export(path: &str, samples: crate::export::Samples) -> Result<Wa
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     samples.request.hash(&mut hasher);
     let key = format!("{stamp}|export|{:016x}|{}|{:?}", hasher.finish(), samples.labels.0, samples.labels.1);
-    let crate::export::Samples { length, windows, prepared, extension, labels, program, .. } = samples;
+    let crate::export::Samples { length, speed, windows, prepared, extension, labels, program, .. } = samples;
     Ok(Want {
         path: path.to_string(),
         key,
         program,
         duration: length,
+        speed,
         windows,
         extension,
         labels,
@@ -408,6 +412,7 @@ impl Estimator {
         let part = self.0.dir.join(format!("sample-{n}.part.{ext}"));
         let done = self.0.dir.join(format!("sample-{n}.{ext}"));
         let window = c.want.windows[c.index];
+        let run_secs = window.len() / c.want.speed;
         let started = std::fs::create_dir_all(&self.0.dir)
             .map_err(|e| Msg::EstimateFolderFailed { detail: e.to_string() })
             .and_then(|()| (c.want.attempts)(c.index, &part, c.software_only))
@@ -416,9 +421,9 @@ impl Estimator {
                 let on_event = move |e| me.on_job_event(e);
                 match work {
                     SampleWork::Attempts(attempts) => {
-                        self.0.jobs.start_attempts(&c.want.program, attempts, window.len(), part, done, on_event).map_err(Msg::launch)
+                        self.0.jobs.start_attempts(&c.want.program, attempts, run_secs, part, done, on_event).map_err(Msg::launch)
                     }
-                    SampleWork::Steps(job) => Ok(self.0.jobs.start_steps(&c.want.program, job.steps, window.len(), job.scratch, part, done, on_event)),
+                    SampleWork::Steps(job) => Ok(self.0.jobs.start_steps(&c.want.program, job.steps, run_secs, job.scratch, part, done, on_event)),
                 }
             });
         match started {
@@ -565,6 +570,7 @@ mod tests {
             key: key.into(),
             program: PathBuf::from("/bin/sh"),
             duration,
+            speed: 1.0,
             windows,
             extension: "mp4".into(),
             labels: ("VideoToolbox".into(), Some("libx265".into())),

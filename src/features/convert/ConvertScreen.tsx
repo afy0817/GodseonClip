@@ -11,6 +11,8 @@ import { formatBytes } from "../../lib/time";
 import { type QueueState } from "../../lib/useQueue";
 import { CheckIcon, FolderIcon, UploadIcon, WarningIcon } from "../editor/icons";
 import { qualities } from "../editor/exportOptions";
+import { SpeedGroup } from "../editor/SpeedGroup";
+import { speedValue } from "../editor/speed";
 import type { FfmpegState } from "../editor/Stage";
 import { TopBar, type WorkKind } from "../editor/TopBar";
 import { sourceLabel } from "../setup/setupView";
@@ -490,6 +492,7 @@ export function ConvertScreen({ active, ffmpeg, queue, incoming, onKind, onOpenQ
                     </select>
                   </div>
                 </div>
+                <SpeedGroup t={t} speed={choice.speed} onSpeed={(speed) => set({ speed })} withAudio />
                 <div className="ed-group">
                   <label className="ed-label" htmlFor="cv-frame-rate">
                     {w.frameRate}
@@ -525,7 +528,11 @@ export function ConvertScreen({ active, ffmpeg, queue, incoming, onKind, onOpenQ
                     ))}
                   </select>
                   <span className="ed-help">
-                    {choice.container === "webm" ? w.audioWebm : w.audioCopy}
+                    {speedValue(choice.speed) !== null
+                      ? w.audioSpeed
+                      : choice.container === "webm"
+                        ? w.audioWebm
+                        : w.audioCopy}
                   </span>
                 </div>
                 <div className="cv-checks">

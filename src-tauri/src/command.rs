@@ -559,17 +559,62 @@ pub const GIF_MAX_FRAME_RATE: u32 = 50;
 pub const GIF_FALLBACK_FRAME_RATE: u32 = 15;
 /// The smallest GIF 크기 (짧은 변) the user may ask for; the largest is [`effects::MAX_SIDE`].
 pub const GIF_MIN_SHORT: u32 = 16;
+/// 배속 bounds: 0.25× (4× slower) through 8× (8× faster).
+pub const MIN_SPEED: f64 = 0.25;
+pub const MAX_SPEED: f64 = 8.0;
 
-/// What happens to the picture after the 화면 효과, for the result's format: fewer frames per second
-/// (프레임레이트, the `fps` filter — first, so the rest works on the frames that stay) and, for a GIF,
-/// a smaller picture (GIF 크기, last). Default: neither.
+/// What happens to the picture after the 화면 효과, for the result's format: 배속 (`setpts`, first —
+/// so `fps` caps the rate after speed is applied), fewer frames per second (프레임레이트, the `fps`
+/// filter — before the rest works on the frames that stay) and, for a GIF or video 해상도, a smaller
+/// picture (last). Default: none.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Finish {
+    /// `setpts=(PTS-STARTPTS)/s` and `atempo` value; None keeps 1× speed.
+    pub speed: Option<f64>,
     /// `fps=` value; None keeps every frame with its own time.
     pub fps: Option<f64>,
     /// `scale=W:H` (+ `setsar=1`) to this; None keeps the size the 화면 효과 made.
     pub scale: Option<[u32; 2]>,
+}
+
+/// Validates 배속 `speed`: None or 1× means no speed change (None), out of [`MIN_SPEED`]..=[`MAX_SPEED`]
+/// is refused.
+pub fn plan_speed(speed: Option<f64>) -> Result<Option<f64>, Msg> {
+    let Some(s) = speed else { return Ok(None) };
+    if !s.is_finite() || !(MIN_SPEED..=MAX_SPEED).contains(&s) {
+        return Err(Msg::SpeedOutOfRange { min: MIN_SPEED, max: MAX_SPEED });
+    }
+    if (s - 1.0).abs() < 1e-6 {
+        return Ok(None);
+    }
+    Ok(Some(s))
+}
+
+fn speed_param(s: f64) -> String {
+    let text = format!("{s:.6}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn setpts_filter(speed: f64) -> String {
+    format!("setpts=(PTS-STARTPTS)/{}", speed_param(speed))
+}
+
+/// `atempo` chain for `speed`: chained within `[0.5, 2.0]` per stage so every FFmpeg 6.0+ handles
+/// slowdowns under 0.5× (e.g. 0.25× → `atempo=0.5,atempo=0.5`) and speedups cleanly while keeping pitch.
+pub fn atempo_filter(speed: f64) -> String {
+    let mut s = speed;
+    let mut parts = Vec::new();
+    while s < 0.5 - 1e-9 {
+        parts.push("atempo=0.5".to_string());
+        s /= 0.5;
+    }
+    while s > 2.0 + 1e-9 {
+        parts.push("atempo=2".to_string());
+        s /= 2.0;
+    }
+    parts.push(format!("atempo={}", speed_param(s)));
+    parts.join(",")
 }
 
 /// The source's frames per second: the average (what a variable-rate phone video really holds),
@@ -578,18 +623,23 @@ pub fn source_rate(video: &VideoStream) -> Option<f64> {
     video.avg_fps.filter(|r| r.is_finite() && *r > 0.0).or(video.fps.filter(|r| r.is_finite() && *r > 0.0))
 }
 
-/// The `fps` a result gets for the 프레임레이트 `cap` the user chose (None: 원본). Never more frames
-/// than the source has: a cap at or above the source's rate keeps every frame (None), as 출력 크기
-/// never makes the picture larger. A GIF always goes through `fps` — its frame times are hundredths
-/// of a second, so a variable rate would round onto uneven steps — at most [`GIF_MAX_FRAME_RATE`].
+/// The `fps` a result gets for the 프레임레이트 `cap` the user chose (None: 원본) at 1× speed.
 pub fn plan_frame_rate(video: &VideoStream, cap: Option<u32>, gif: bool) -> Result<Option<f64>, Msg> {
+    plan_frame_rate_at(video, cap, gif, None)
+}
+
+/// [`plan_frame_rate`] with optional 배속 `speed`: speed scales the effective source frame rate
+/// (`source * speed`), so 30 fps at 2× (60 fps) can still be capped down to 30 fps, while 30 fps at
+/// 0.5× (15 fps) is not upsampled by a 24 fps cap.
+pub fn plan_frame_rate_at(video: &VideoStream, cap: Option<u32>, gif: bool, speed: Option<f64>) -> Result<Option<f64>, Msg> {
     let max = if gif { GIF_MAX_FRAME_RATE } else { MAX_FRAME_RATE };
     if let Some(c) = cap
         && (c == 0 || c > max)
     {
         return Err(Msg::FrameRateOutOfRange { min: 1, max });
     }
-    let source = source_rate(video);
+    let mult = speed.unwrap_or(1.0);
+    let source = source_rate(video).map(|r| r * mult);
     if gif {
         let limit = f64::from(cap.unwrap_or(GIF_MAX_FRAME_RATE));
         return Ok(Some(match source {
@@ -675,6 +725,13 @@ pub struct PreciseTrimPlan {
     /// Every audio track's channel count, in order (a WebM's Opus is told each one's layout:
     /// [`opus_layout`]).
     pub audio_channels: Vec<Option<u32>>,
+}
+
+impl PreciseTrimPlan {
+    /// Output playing length after 배속 (`duration / speed`).
+    pub fn output_duration(&self) -> f64 {
+        self.duration / self.finish.speed.unwrap_or(1.0)
+    }
 }
 
 /// Within this of the file's start and end, a range counts as the whole file.
@@ -813,6 +870,11 @@ pub struct PreciseCutPlan {
 }
 
 impl PreciseCutPlan {
+    /// Output playing length after 배속 (`duration / speed`).
+    pub fn output_duration(&self) -> f64 {
+        self.duration / self.finish.speed.unwrap_or(1.0)
+    }
+
     /// One piece left (a cut at the start or the end only): the same job as a precise trim.
     pub fn as_trim(&self) -> Option<PreciseTrimPlan> {
         match self.keep.as_slice() {
@@ -1071,11 +1133,14 @@ fn overlay_matrix(video: &VideoStream) -> &'static str {
     }
 }
 
-/// The filters that do not change with time: 프레임레이트 (`fps`, first — the rest works on the
-/// frames that stay), the 화면 효과's crop · turn · flip · scale · pad, GIF 크기 (`flags=lanczos`, sharp
-/// when made much smaller), then the source's colors (`setparams`).
+/// The filters that do not change with time: 배속 (`setpts`, first — after masks · PiP · concat on
+/// the original timeline, before `fps` so frame-rate caps see the sped-up rate), 프레임레이트
+/// (`fps` — the rest works on the frames that stay), the 화면 효과's crop · turn · flip · scale ·
+/// pad, GIF/video 해상도 (`flags=lanczos`, sharp when made much smaller), then the source's colors
+/// (`setparams`).
 fn picture_layer(video: &VideoStream, effects: Option<&EffectsPlan>, finish: &Finish) -> Vec<String> {
-    let mut chain: Vec<String> = finish.fps.map(fps_filter).into_iter().collect();
+    let mut chain: Vec<String> = finish.speed.map(setpts_filter).into_iter().collect();
+    chain.extend(finish.fps.map(fps_filter));
     chain.extend(effects.map(effect_filters).unwrap_or_default());
     if let Some([w, h]) = finish.scale {
         chain.push(format!("scale={w}:{h}:flags=lanczos"));
@@ -1260,8 +1325,14 @@ pub fn precise_trim_args(
     output: &Path,
 ) -> Result<Vec<OsString>, Msg> {
     let mut a = job_prefix();
+    let speed = plan.finish.speed;
     if let Some(seek) = plan.seek {
         a.extend(["-ss".into(), exact_secs(seek).into()]);
+        // With 배속, `-t` must cut on the source timeline (input option, as in precise_cut_args and
+        // gif_trim_picture); an output `-t` would cut on the sped-up output timeline instead.
+        if speed.is_some() {
+            a.extend(["-t".into(), precise_len(plan.duration).into()]);
+        }
     }
     a.extend(["-i".into(), input.as_os_str().to_owned()]);
     let effects = plan.effects.as_ref();
@@ -1272,19 +1343,31 @@ pub fn precise_trim_args(
     // The output's length, after the last input: right after the source's `-i` it would belong to
     // the next input — a PiP file, whose own `-t` replaced it, and the result ran on to the end of
     // the source (measured; the 완료 기준 test counts the frames).
-    if plan.seek.is_some() {
+    if plan.seek.is_some() && speed.is_none() {
         a.extend(["-t".into(), precise_len(plan.duration).into()]);
     }
-    // A WebM's Opus is told each track's layout (opus_layout): the mixed track in the graph, the
-    // tracks mapped as they are as their own filter.
+    // A WebM's Opus is told each track's layout (opus_layout), and 배속 applies `atempo`: the mixed
+    // track in the graph, the tracks mapped as they are as their own filter.
     let opus = plan.audio == AudioPlan::Opus;
+    let atempo = speed.map(atempo_filter);
     let channels = |k: usize| plan.audio_channels.get(k).copied().flatten();
     let mix = match (plan.audio, plan.first_audio) {
         (AudioPlan::None, _) | (_, None) => None,
-        (_, Some(first)) if opus => {
-            overlay_audio_graph(effects, &format!("0:{first}"), "fxmixr", 1, "").map(|g| format!("{g};[fxmixr]{}[fxmix]", opus_layout(channels(0))))
+        (_, Some(first)) => {
+            let mut post: Vec<String> = Vec::new();
+            if let Some(at) = &atempo {
+                post.push(at.clone());
+            }
+            if opus {
+                post.push(opus_layout(channels(0)));
+            }
+            if post.is_empty() {
+                overlay_audio_graph(effects, &format!("0:{first}"), "fxmix", 1, "")
+            } else {
+                overlay_audio_graph(effects, &format!("0:{first}"), "fxmixr", 1, "")
+                    .map(|g| format!("{g};[fxmixr]{}[fxmix]", post.join(",")))
+            }
         }
-        (_, Some(first)) => overlay_audio_graph(effects, &format!("0:{first}"), "fxmix", 1, ""),
     };
     if pip {
         let v = format!("0:{}", video.index);
@@ -1316,10 +1399,27 @@ pub fn precise_trim_args(
     a.extend(KEEP_FRAME_TIMES.map(OsString::from));
     a.extend(audio_encoder_args(plan.audio));
     if opus {
-        // Output audio stream k is track k; with PiP sound, stream 0 is the mix (its layout is in the graph).
+        // Output audio stream k is track k; with PiP sound, stream 0 is the mix (its filter is in the graph).
         let first = if mix.is_some() { 1 } else { 0 };
         for k in first..plan.audio_channels.len() {
-            a.extend([format!("-filter:a:{k}").into(), opus_layout(channels(k)).into()]);
+            let f = match &atempo {
+                // Directly-mapped tracks have not passed AUDIO_FROM_ZERO yet: pad any post-seek AAC gap
+                // before `atempo` so slowdown does not amplify the offset (e.g. 20 ms × 4 = 80 ms).
+                Some(at) => format!("{AUDIO_FROM_ZERO},{at},{}", opus_layout(channels(k))),
+                None => opus_layout(channels(k)),
+            };
+            a.extend([format!("-filter:a:{k}").into(), f.into()]);
+        }
+    } else if let Some(at) = &atempo
+        && plan.audio != AudioPlan::None
+    {
+        let af = format!("{AUDIO_FROM_ZERO},{at}");
+        if mix.is_some() {
+            for k in 1..plan.audio_channels.len() {
+                a.extend([format!("-filter:a:{k}").into(), af.clone().into()]);
+            }
+        } else {
+            a.extend(["-af".into(), af.into()]);
         }
     }
     a.extend(["-map_metadata".into(), "0".into()]);
@@ -1445,18 +1545,27 @@ pub fn precise_cut_args(
     for local in &layers {
         a.extend(overlay_input_args(local.as_ref()));
     }
-    // A WebM's Opus takes the Vorbis channel layouts only: each joined track through `aformat`.
+    // A WebM's Opus takes the Vorbis channel layouts only, and 배속 applies `atempo` to each joined track.
     let opus = plan.audio == AudioPlan::Opus;
+    let atempo = plan.finish.speed.map(atempo_filter);
+    let post_audio = opus || atempo.is_some();
     let mut graph = concat_graph(&plan.keep, video, audio, plan.effects.as_ref(), &plan.finish, &layers);
-    if opus {
+    if post_audio {
         for k in 0..audio.len() {
-            graph.push_str(&format!(";[a{k}]{}[ao{k}]", opus_layout(audio[k].channels)));
+            let mut chain: Vec<String> = Vec::new();
+            if let Some(at) = &atempo {
+                chain.push(at.clone());
+            }
+            if opus {
+                chain.push(opus_layout(audio[k].channels));
+            }
+            graph.push_str(&format!(";[a{k}]{}[ao{k}]", chain.join(",")));
         }
     }
     a.extend(["-filter_complex".into(), graph.into()]);
     a.extend(["-map".into(), "[v]".into()]);
     for k in 0..audio.len() {
-        a.extend(["-map".into(), format!("[{}{k}]", if opus { "ao" } else { "a" }).into()]);
+        a.extend(["-map".into(), format!("[{}{k}]", if post_audio { "ao" } else { "a" }).into()]);
     }
     a.extend(video_encoder_args(encoder, quality, plan.ten_bit)?);
     let mp4 = is_mp4_family(output);
@@ -1766,7 +1875,7 @@ fn opus_layout(channels: Option<u32>) -> String {
 
 /// The convert screen's settings that shape the FFmpeg command (the encoder and quality are
 /// chosen next to it, as for the precise export).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConvertOptions {
     pub codec: VideoCodec,
@@ -1775,9 +1884,12 @@ pub struct ConvertOptions {
     pub audio: AudioChoice,
     /// 10비트 also for 8-bit sources (10-bit and HDR sources are always kept in 10 bits).
     pub ten_bit: bool,
-    /// 프레임레이트: at most this many frames per second ([`plan_frame_rate`]); None (or absent): 원본.
+    /// 프레임레이트: at most this many frames per second ([`plan_frame_rate_at`]); None (or absent): 원본.
     #[serde(default)]
     pub frame_rate: Option<u32>,
+    /// 배속: 0.25–8× ([`plan_speed`]); None (or absent) / 1×: 원본 속도.
+    #[serde(default)]
+    pub speed: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1785,6 +1897,8 @@ pub struct ConvertOptions {
 pub struct ConvertPlan {
     pub codec: VideoCodec,
     pub ten_bit: bool,
+    /// 배속 (`setpts` + `atempo`); None keeps 1× speed.
+    pub speed: Option<f64>,
     /// `fps=` when the frame rate is brought down; None keeps every frame.
     pub fps: Option<f64>,
     /// `scale=…` when the picture is made smaller; None keeps the source size.
@@ -1793,8 +1907,15 @@ pub struct ConvertPlan {
     pub size: [u32; 2],
     pub audio: AudioOut,
     pub container: Container,
-    /// The whole file's length.
+    /// The whole source file's length.
     pub duration: f64,
+}
+
+impl ConvertPlan {
+    /// Output playing length after 배속 (`duration / speed`).
+    pub fn output_duration(&self) -> f64 {
+        self.duration / self.speed.unwrap_or(1.0)
+    }
 }
 
 /// `scale=W:H` to `size` (the size [`effects::short_side_size`] works out for 해상도: the same
@@ -1819,10 +1940,11 @@ pub fn check_convert_codec(codec: VideoCodec, container: Container) -> Result<()
     Ok(())
 }
 
-/// 일괄 변환 of one file: codec, bit depth, size and audio from `opts`.
+/// 일괄 변환 of one file: codec, bit depth, speed, size and audio from `opts`.
 pub fn plan_convert(info: &MediaInfo, opts: &ConvertOptions) -> Result<ConvertPlan, Msg> {
     let video = info.video.as_ref().ok_or(Msg::ConvertNeedsVideo)?;
     check_convert_codec(opts.codec, opts.container)?;
+    let speed = plan_speed(opts.speed)?;
     if !(info.duration.is_finite() && info.duration > 0.0) {
         return Err(Msg::DurationUnknown);
     }
@@ -1834,7 +1956,7 @@ pub fn plan_convert(info: &MediaInfo, opts: &ConvertOptions) -> Result<ConvertPl
     let copyable = !info.audio.is_empty() && info.audio.iter().all(|a| opts.container.copies(&a.codec));
     let audio = if info.audio.is_empty() {
         AudioOut::None
-    } else if opts.audio == AudioChoice::CopyOrAac && copyable {
+    } else if opts.audio == AudioChoice::CopyOrAac && copyable && speed.is_none() {
         AudioOut::Copy
     } else if opts.container == Container::Webm {
         AudioOut::Opus { bitrate: OPUS_BITRATE }
@@ -1844,7 +1966,8 @@ pub fn plan_convert(info: &MediaInfo, opts: &ConvertOptions) -> Result<ConvertPl
     Ok(ConvertPlan {
         codec: opts.codec,
         ten_bit: opts.codec.holds_ten_bit() && (opts.ten_bit || video.wants_ten_bit()),
-        fps: plan_frame_rate(video, opts.frame_rate, false)?,
+        speed,
+        fps: plan_frame_rate_at(video, opts.frame_rate, false, speed)?,
         scale,
         size,
         audio,
@@ -1897,9 +2020,14 @@ fn convert_args_over(
     let mut a = job_prefix();
     if let Some(s) = sample {
         a.extend(["-ss".into(), exact_secs(s.start.max(0.0)).into()]);
+        if plan.speed.is_some() {
+            a.extend(["-t".into(), exact_secs(s.len()).into()]);
+        }
     }
     a.extend(["-i".into(), input.as_os_str().to_owned()]);
-    if let Some(s) = sample {
+    if let Some(s) = sample
+        && plan.speed.is_none()
+    {
         a.extend(["-t".into(), exact_secs(s.len()).into()]);
     }
     a.extend(["-map".into(), format!("0:{}", video.index).into()]);
@@ -1911,21 +2039,30 @@ fn convert_args_over(
     if plan.codec == VideoCodec::Hevc && mp4 {
         a.extend(["-tag:v".into(), "hvc1".into()]);
     }
+    let setpts = plan.speed.map(setpts_filter);
     let fps = plan.fps.map(fps_filter);
-    let filters: Vec<String> = fps.into_iter().chain(plan.scale.iter().cloned()).chain(color_filter(video)).collect();
+    let filters: Vec<String> = setpts.into_iter().chain(fps).chain(plan.scale.iter().cloned()).chain(color_filter(video)).collect();
     if !filters.is_empty() {
         a.extend(["-vf".into(), filters.join(",").into()]);
     }
     a.extend(KEEP_FRAME_TIMES.map(OsString::from));
+    let atempo = plan.speed.map(atempo_filter);
     match plan.audio {
         AudioOut::None => {}
         AudioOut::Copy => a.extend(["-c:a".into(), "copy".into()]),
         AudioOut::Aac { bitrate } => {
+            if let Some(at) = &atempo {
+                a.extend(["-af".into(), format!("{AUDIO_FROM_ZERO},{at}").into()]);
+            }
             a.extend(AAC_ENCODER.map(OsString::from));
             a.extend(["-b:a".into(), format!("{bitrate}k").into()]);
         }
         AudioOut::Opus { bitrate } => {
-            a.extend(["-af".into(), OPUS_LAYOUTS.into()]);
+            let af = match &atempo {
+                Some(at) => format!("{AUDIO_FROM_ZERO},{at},{OPUS_LAYOUTS}"),
+                None => OPUS_LAYOUTS.to_string(),
+            };
+            a.extend(["-af".into(), af.into()]);
             a.extend(["-c:a".into(), "libopus".into(), "-b:a".into(), format!("{bitrate}k").into()]);
         }
     }
@@ -3279,7 +3416,7 @@ mod tests {
     }
 
     fn opts(codec: VideoCodec, container: Container, resolution: Resolution, audio: AudioChoice, ten_bit: bool) -> ConvertOptions {
-        ConvertOptions { codec, container, resolution, audio, ten_bit, frame_rate: None }
+        ConvertOptions { codec, container, resolution, audio, ten_bit, frame_rate: None, speed: None }
     }
 
     #[test]
@@ -3611,7 +3748,7 @@ mod tests {
         info.video.as_mut().unwrap().color_primaries = Some("bt709".into());
         let v = info.video.clone().unwrap();
         let mut plan = plan_precise_trim(&info, 1.0, 4.0, OutputCodec::Hevc).unwrap();
-        plan.finish = Finish { fps: Some(30.0), scale: None };
+        plan.finish = Finish { speed: None, fps: Some(30.0), scale: None };
         let a = strs(&precise_trim_args(Path::new("/v/a.mp4"), &v, &plan, "libx265", Quality::Balanced, Path::new("/v/b.mp4")).unwrap());
         let at = a.iter().position(|x| x == "-vf").unwrap();
         assert_eq!(a[at + 1], "fps=30:round=up,setparams=color_primaries=bt709");
@@ -3620,7 +3757,7 @@ mod tests {
         let mut cut = plan_precise_cut(&info, &[rr(2.0, 3.0)], OutputCodec::Hevc).unwrap();
         let e = crate::effects::Effects { crop: Some(crate::effects::Crop { x: 0, y: 0, width: 1280, height: 720, ratio: None }), ..Default::default() };
         cut.effects = fx(e, &v);
-        cut.finish = Finish { fps: Some(24.0), scale: None };
+        cut.finish = Finish { speed: None, fps: Some(24.0), scale: None };
         let a = strs(&precise_cut_args(Path::new("/v/a.mp4"), &info, &cut, "libx265", Quality::Balanced, Path::new("/v/b.mp4")).unwrap());
         let graph = &a[a.iter().position(|x| x == "-filter_complex").unwrap() + 1];
         assert!(graph.ends_with(";[vc]fps=24:round=up,crop=1280:720:0:0,setparams=color_primaries=bt709[v]"), "{graph}");
@@ -3646,7 +3783,7 @@ mod tests {
         assert_eq!((cut.suffix.as_str(), cut.extension.as_str(), cut.audio, cut.ten_bit), ("_cut", "gif", AudioPlan::None, false));
         // A GIF never goes through the video encoders, and 일괄 변환 cannot make one.
         assert!(precise_trim_args(Path::new("/v/a"), info.video.as_ref().unwrap(), &part, "gif", Quality::Balanced, Path::new("/v/b")).is_err());
-        let o = ConvertOptions { codec: VideoCodec::Gif, container: Container::Mp4, resolution: Resolution::Source, audio: AudioChoice::CopyOrAac, ten_bit: false, frame_rate: None };
+        let o = ConvertOptions { codec: VideoCodec::Gif, container: Container::Mp4, resolution: Resolution::Source, audio: AudioChoice::CopyOrAac, ten_bit: false, frame_rate: None, speed: None };
         assert_eq!(plan_convert(&info, &o).unwrap_err(), Msg::ConvertCodecUnsupported);
         // The video arguments refuse a plan that is not a GIF.
         let hevc = plan_precise_trim(&info, 2.0, 5.0, OutputCodec::Hevc).unwrap();
@@ -3660,7 +3797,7 @@ mod tests {
         let info = sized(clip("/v/여행 100%.mp4", "h264", &["aac"]), 1920, 1080, None);
         let v = info.video.clone().unwrap();
         let mut plan = plan_precise_trim(&info, 2.0, 5.0, OutputCodec::Gif).unwrap();
-        plan.finish = Finish { fps: plan_frame_rate(&v, Some(15), true).unwrap(), scale: plan_gif_scale([1920, 1080], Some(360)).unwrap() };
+        plan.finish = Finish { speed: None, fps: plan_frame_rate(&v, Some(15), true).unwrap(), scale: plan_gif_scale([1920, 1080], Some(360)).unwrap() };
         let palette = Path::new("/v/.godseon-gif-1/palette.png");
         let out = Path::new("/v/여행 100%_trim.part.gif");
         let first = gif_trim_args(Path::new("/v/여행 100%.mp4"), &v, &plan, Quality::Balanced, GifPass::Palette, palette, out).unwrap();
@@ -3713,7 +3850,7 @@ mod tests {
         let mut p = crate::effects::plan(&v, &e).unwrap().unwrap();
         p.attach_sources(vec![pip("/로고.png", OverlayKind::Image, None, false)]);
         plan.effects = p.in_result(&plan.keep);
-        plan.finish = Finish { fps: Some(15.0), scale: Some([640, 360]) };
+        plan.finish = Finish { speed: None, fps: Some(15.0), scale: Some([640, 360]) };
         let palette = Path::new("/v/p.png");
         let a = strs(&gif_cut_args(Path::new("/v/회의.mp4"), &info, &plan, Quality::High, GifPass::Frames, palette, Path::new("/v/o.gif")).unwrap());
         // The logo covers both pieces: one input for each, as the precise cut numbers them.
@@ -3757,5 +3894,138 @@ mod tests {
         // From the UI: `frameRate`, absent for older settings.
         let ui: ConvertOptions = serde_json::from_str(r#"{"codec":"hevc","container":"mp4","resolution":"source","audio":"aac192","tenBit":false,"frameRate":24}"#).unwrap();
         assert_eq!(ui.frame_rate, Some(24));
+        assert_eq!(ui.speed, None);
+    }
+
+    #[test]
+    fn speed_validation_atempo_chaining_and_effective_frame_rate() {
+        assert_eq!(plan_speed(None).unwrap(), None);
+        assert_eq!(plan_speed(Some(1.0)).unwrap(), None);
+        assert_eq!(plan_speed(Some(0.25)).unwrap(), Some(0.25));
+        assert_eq!(plan_speed(Some(8.0)).unwrap(), Some(8.0));
+        assert_eq!(plan_speed(Some(1.5)).unwrap(), Some(1.5));
+        for bad in [0.0, 0.24, -1.0, 8.01, f64::NAN, f64::INFINITY] {
+            assert_eq!(plan_speed(Some(bad)).unwrap_err(), Msg::SpeedOutOfRange { min: MIN_SPEED, max: MAX_SPEED });
+        }
+        assert_eq!(atempo_filter(0.25), "atempo=0.5,atempo=0.5");
+        assert_eq!(atempo_filter(0.4), "atempo=0.5,atempo=0.8");
+        assert_eq!(atempo_filter(0.5), "atempo=0.5");
+        assert_eq!(atempo_filter(1.5), "atempo=1.5");
+        assert_eq!(atempo_filter(2.0), "atempo=2");
+        assert_eq!(atempo_filter(3.0), "atempo=2,atempo=1.5");
+        assert_eq!(atempo_filter(4.0), "atempo=2,atempo=2");
+        assert_eq!(atempo_filter(8.0), "atempo=2,atempo=2,atempo=2");
+
+        // 30 fps at 2× has 60 effective fps → 30 fps cap applies, 60 fps cap does not; at 0.5× (15 fps) 24 fps does not.
+        let mut info = clip("/v/테스트 클립 01.mp4", "h264", &["aac"]);
+        (info.video.as_mut().unwrap().fps, info.video.as_mut().unwrap().avg_fps) = (Some(30.0), Some(30.0));
+        let v = info.video.as_ref().unwrap();
+        assert_eq!(plan_frame_rate_at(v, Some(30), false, Some(2.0)).unwrap(), Some(30.0));
+        assert_eq!(plan_frame_rate_at(v, Some(60), false, Some(2.0)).unwrap(), None);
+        assert_eq!(plan_frame_rate_at(v, Some(24), false, Some(0.5)).unwrap(), None);
+        assert_eq!(plan_frame_rate_at(v, None, true, Some(2.0)).unwrap(), Some(50.0));
+        assert_eq!(plan_frame_rate_at(v, None, true, Some(0.5)).unwrap(), Some(15.0));
+    }
+
+    #[test]
+    fn precise_trim_and_cut_snapshots_with_speed() {
+        let mut info = sized(clip("/v/테스트 클립 01.mp4", "h264", &["aac"]), 1920, 1080, None);
+        (info.video.as_mut().unwrap().fps, info.video.as_mut().unwrap().avg_fps) = (Some(30.0), Some(30.0));
+        let v = info.video.clone().unwrap();
+        let mut plan = plan_precise_trim(&info, 2.0, 6.0, OutputCodec::Hevc).unwrap();
+        plan.finish = Finish { speed: Some(2.0), fps: Some(30.0), scale: None };
+        assert!((plan.output_duration() - 2.0).abs() < 1e-9);
+        let a = precise_trim_args(
+            Path::new("/v/테스트 클립 01.mp4"),
+            &v,
+            &plan,
+            "libx265",
+            Quality::Balanced,
+            Path::new("/v/테스트 클립 01_trim_h265.part.mp4"),
+        )
+        .unwrap();
+        assert_eq!(
+            strs(&a),
+            vec![
+                "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-y",
+                "-ss", "2.000000", "-t", "3.999000", "-i", "/v/테스트 클립 01.mp4",
+                "-map", "0:0", "-map", "0:a?",
+                "-c:v", "libx265", "-crf", "24", "-preset", "medium", "-x265-params", "log-level=error", "-pix_fmt", "yuv420p",
+                "-tag:v", "hvc1",
+                "-vf", "setpts=(PTS-STARTPTS)/2,fps=30:round=up",
+                "-fps_mode", "passthrough", "-enc_time_base:v", "1/90000",
+                "-c:a", "aac", "-aac_coder", "twoloop", "-b:a", "192k",
+                "-af", "aresample=async=1:min_hard_comp=0.001:first_pts=0,atempo=2",
+                "-map_metadata", "0", "-movflags", "+faststart",
+                "/v/테스트 클립 01_trim_h265.part.mp4",
+            ]
+        );
+
+        // 구간 제거 0.25×: `setpts` after concat on `[vc]`, `atempo=0.5,atempo=0.5` on joined audio `[ao0]`.
+        let mut cut = plan_precise_cut(&info, &[rr(2.0, 4.0)], OutputCodec::Hevc).unwrap();
+        cut.finish.speed = Some(0.25);
+        assert!((cut.output_duration() - 32.0).abs() < 1e-9);
+        let a = strs(&precise_cut_args(Path::new("/v/테스트 클립 01.mp4"), &info, &cut, "libx265", Quality::Balanced, Path::new("/v/o.mp4")).unwrap());
+        let graph = &a[a.iter().position(|x| x == "-filter_complex").unwrap() + 1];
+        assert!(graph.contains(";[vc]setpts=(PTS-STARTPTS)/0.25[v]"), "{graph}");
+        assert!(graph.ends_with(";[a0]atempo=0.5,atempo=0.5[ao0]"), "{graph}");
+        assert!(a.windows(2).any(|w| w == ["-map", "[ao0]"]), "{a:?}");
+    }
+
+    #[test]
+    fn convert_snapshot_with_speed_forces_audio_reencode_and_input_sample_t() {
+        let mut info = sized(clip("/v/테스트 클립 01.mp4", "h264", &["aac"]), 1920, 1080, None);
+        (info.video.as_mut().unwrap().fps, info.video.as_mut().unwrap().avg_fps) = (Some(30.0), Some(30.0));
+        let mut o = opts(VideoCodec::Hevc, Container::Mp4, Resolution::P720, AudioChoice::CopyOrAac, false);
+        o.speed = Some(2.0);
+        o.frame_rate = Some(30);
+        let plan = plan_convert(&info, &o).unwrap();
+        assert_eq!((plan.speed, plan.fps, plan.audio), (Some(2.0), Some(30.0), AudioOut::Aac { bitrate: 192 }));
+        assert!((plan.output_duration() - 5.0).abs() < 1e-9);
+        let a = convert_args(
+            Path::new("/v/테스트 클립 01.mp4"),
+            info.video.as_ref().unwrap(),
+            &plan,
+            "libx265",
+            Quality::Balanced,
+            Path::new("/v/테스트 클립 01_h265.part.mp4"),
+        )
+        .unwrap();
+        assert_eq!(
+            strs(&a),
+            vec![
+                "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-y",
+                "-i", "/v/테스트 클립 01.mp4",
+                "-map", "0:0", "-map", "0:a?",
+                "-c:v", "libx265", "-crf", "24", "-preset", "medium", "-x265-params", "log-level=error", "-pix_fmt", "yuv420p",
+                "-tag:v", "hvc1",
+                "-vf", "setpts=(PTS-STARTPTS)/2,fps=30:round=up,scale=1280:720",
+                "-fps_mode", "passthrough", "-enc_time_base:v", "1/90000",
+                "-af", "aresample=async=1:min_hard_comp=0.001:first_pts=0,atempo=2",
+                "-c:a", "aac", "-aac_coder", "twoloop", "-b:a", "192k",
+                "-map_metadata", "0", "-movflags", "+faststart",
+                "/v/테스트 클립 01_h265.part.mp4",
+            ]
+        );
+        // Sample encode with speed puts `-t` before `-i` (source timeline).
+        let sample = strs(&convert_sample_args(
+            Path::new("/v/테스트 클립 01.mp4"),
+            info.video.as_ref().unwrap(),
+            &plan,
+            "libx265",
+            Quality::Balanced,
+            plan::Range::new(2.0, 5.0),
+            Path::new("/v/sample.part.mp4"),
+        ).unwrap());
+        assert_eq!(&sample[7..13], ["-ss", "2.000000", "-t", "3.000000", "-i", "/v/테스트 클립 01.mp4"]);
+
+        // WebM with 0.25× chains atempo before Opus layout.
+        let webm_info = sized(clip("/v/테스트 클립 01.webm", "vp9", &["opus"]), 1920, 1080, None);
+        let mut wo = opts(VideoCodec::Vp9, Container::Webm, Resolution::Source, AudioChoice::CopyOrAac, false);
+        wo.speed = Some(0.25);
+        let wp = plan_convert(&webm_info, &wo).unwrap();
+        assert_eq!(wp.audio, AudioOut::Opus { bitrate: 128 });
+        let wa = strs(&convert_args(Path::new("/v/테스트 클립 01.webm"), webm_info.video.as_ref().unwrap(), &wp, "libvpx-vp9", Quality::Balanced, Path::new("/v/o.part.webm")).unwrap());
+        assert!(wa.windows(2).any(|w| w == ["-af", &format!("{AUDIO_FROM_ZERO},atempo=0.5,atempo=0.5,{OPUS_LAYOUTS}")]), "{wa:?}");
     }
 }

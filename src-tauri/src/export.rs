@@ -78,6 +78,9 @@ pub struct ExportRequest {
     /// always keep them).
     #[serde(default)]
     pub ten_bit: bool,
+    /// 배속 (정밀 only): 0.25–8× (`command::plan_speed`); absent or None / 1× = 원본 속도.
+    #[serde(default)]
+    pub speed: Option<f64>,
 }
 
 /// What the export will produce, for the UI.
@@ -105,6 +108,8 @@ pub struct ExportSummary {
     pub picture: Option<[u32; 2]>,
     /// The result's frames per second when 프레임레이트 (or a GIF) changes it; None: the source's.
     pub frame_rate: Option<f64>,
+    /// 배속 when not 1×; None: 1× speed.
+    pub speed: Option<f64>,
     /// 모자이크 · 블러 boxes that show in the result.
     pub masks: usize,
     /// PiP files that show in the result.
@@ -127,6 +132,7 @@ impl ExportSummary {
             kept_removals: Vec::new(),
             picture: None,
             frame_rate: None,
+            speed: None,
             masks: 0,
             overlays: 0,
         }
@@ -221,6 +227,7 @@ pub fn prepare(
     } else {
         &req.effects
     };
+    let speed = command::plan_speed(req.speed)?;
     let (summary, how) = match (req.mode, &req.edit) {
         (ExportMode::Lossless, _) if req.codec != OutputCodec::Source => {
             return Err(Msg::LosslessKeepsCodec);
@@ -230,6 +237,9 @@ pub fn prepare(
         }
         (ExportMode::Lossless, _) if req.frame_rate.is_some() => {
             return Err(Msg::FrameRateNeedsPrecise);
+        }
+        (ExportMode::Lossless, _) if speed.is_some() => {
+            return Err(Msg::SpeedNeedsPrecise);
         }
         (ExportMode::Lossless, Edit::Trim { start, end }) => {
             let plan = command::plan_lossless_trim(info, keyframes, *start, *end)?;
@@ -303,7 +313,8 @@ pub fn prepare(
             let (w, h) = video.upright_size();
             let shown = picture_size.unwrap_or([w, h]);
             let finish = Finish {
-                fps: command::plan_frame_rate(video, req.frame_rate, gif)?,
+                speed,
+                fps: command::plan_frame_rate_at(video, req.frame_rate, gif, speed)?,
                 scale: if gif { command::plan_gif_scale(shown, req.gif_short)? } else { command::plan_video_scale(shown, req.video_short)? },
             };
             match &mut plan {
@@ -311,8 +322,8 @@ pub fn prepare(
                     p.effects = picture;
                     p.finish = finish;
                     p.ten_bit |= req.ten_bit && p.codec.holds_ten_bit();
-                    // Mixing PiP sound re-encodes the audio.
-                    if mixes && p.audio == AudioPlan::Copy {
+                    // Mixing PiP sound or changing speed re-encodes the audio.
+                    if (mixes || speed.is_some()) && p.audio == AudioPlan::Copy {
                         p.audio = AudioPlan::encoded(p.codec);
                     }
                 }
@@ -323,8 +334,8 @@ pub fn prepare(
                 }
             }
             let (codec, ten_bit, audio, visible_start, length, pieces) = match &plan {
-                PrecisePlan::Trim(p) => (p.codec, p.ten_bit, p.audio, p.seek.unwrap_or(0.0), p.duration, 1),
-                PrecisePlan::Cut(p) => (p.codec, p.ten_bit, p.audio, p.keep[0].start, p.duration, p.keep.len()),
+                PrecisePlan::Trim(p) => (p.codec, p.ten_bit, p.audio, p.seek.unwrap_or(0.0), p.output_duration(), 1),
+                PrecisePlan::Cut(p) => (p.codec, p.ten_bit, p.audio, p.keep[0].start, p.output_duration(), p.keep.len()),
             };
             // A WebM's sound is Opus: an FFmpeg without libopus cannot write it.
             if audio == AudioPlan::Opus && !ff.features.libopus {
@@ -350,6 +361,7 @@ pub fn prepare(
                 kept_removals: Vec::new(),
                 picture: finish.scale.or(picture_size),
                 frame_rate: finish.fps,
+                speed: finish.speed,
                 masks,
                 overlays,
             };
@@ -386,9 +398,11 @@ pub fn prepare(
 pub struct Samples {
     /// The request as one string (with the stretches' plans: what the key names).
     pub request: String,
-    /// The result's length: what the stretches' size is scaled to.
+    /// The kept source length (before 배속): what the stretches' size is scaled to.
     pub length: f64,
-    /// On the result's timeline.
+    /// 배속 multiplier (1.0 when unchanged), so progress divides each stretch's length by it.
+    pub speed: f64,
+    /// On the kept source's timeline (before 배속).
     pub windows: Vec<plan::Range>,
     /// One per stretch.
     pub prepared: Vec<Prepared>,
@@ -421,7 +435,8 @@ pub fn prepare_samples(
         },
         _ => return Err(Msg::EstimateNeedsPrecise),
     };
-    let length = whole.summary().length;
+    let length = plan::total(&keep);
+    let speed = whole.summary().speed.unwrap_or(1.0);
     let labels = (whole.summary().encoder.clone().unwrap_or_default(), whole.summary().fallback.clone());
     let audio = whole.summary().audio;
     let windows = crate::estimate::sample_windows(length);
@@ -444,7 +459,7 @@ pub fn prepare_samples(
             Ok(sample)
         })
         .collect::<Result<Vec<_>, Msg>>()?;
-    Ok(Samples { request: format!("{req:?}"), length, windows, prepared, extension, labels, program: whole.program })
+    Ok(Samples { request: format!("{req:?}"), length, speed, windows, prepared, extension, labels, program: whole.program })
 }
 
 impl Prepared {
@@ -517,8 +532,8 @@ impl Prepared {
             }
             How::Encode { plan, info, choice, quality } => {
                 let (suffix, extension, length) = match &plan {
-                    PrecisePlan::Trim(p) => (&p.suffix, &p.extension, p.duration),
-                    PrecisePlan::Cut(p) => (&p.suffix, &p.extension, p.duration),
+                    PrecisePlan::Trim(p) => (&p.suffix, &p.extension, p.output_duration()),
+                    PrecisePlan::Cut(p) => (&p.suffix, &p.extension, p.output_duration()),
                 };
                 let (final_path, part) = command::output_paths_avoiding(&input, suffix, Some(extension), taken);
                 let video = info.video.as_ref().ok_or(Msg::NoVideoTrack)?;
@@ -536,8 +551,8 @@ impl Prepared {
             }
             How::Gif { plan, info, quality, tag } => {
                 let (suffix, extension, length) = match &plan {
-                    PrecisePlan::Trim(p) => (&p.suffix, &p.extension, p.duration),
-                    PrecisePlan::Cut(p) => (&p.suffix, &p.extension, p.duration),
+                    PrecisePlan::Trim(p) => (&p.suffix, &p.extension, p.output_duration()),
+                    PrecisePlan::Cut(p) => (&p.suffix, &p.extension, p.output_duration()),
                 };
                 let (final_path, part) = command::output_paths_avoiding(&input, suffix, Some(extension), taken);
                 let video = info.video.clone().ok_or(Msg::NoVideoTrack)?;
@@ -645,6 +660,7 @@ mod tests {
             remove_audio: false,
             video_short: None,
             ten_bit: false,
+            speed: None,
         }
     }
 
@@ -1052,5 +1068,34 @@ mod tests {
         assert_eq!((s.frame_rate, s.picture), (None, None));
         req.frame_rate = Some(0);
         assert_eq!(prepare(&ff(), &info(input), &KF, &req, || report(&[("libx265", "hevc", false)])).err().unwrap(), Msg::FrameRateOutOfRange { min: 1, max: 120 });
+    }
+
+    #[test]
+    fn speed_needs_precise_scales_length_and_reencodes_copied_audio() {
+        let input = Path::new("/영상/테스트 클립 01.mp4");
+        let loud = with_sound(input);
+        let mut req = request(input, Edit::Trim { start: 0.0, end: 10.0 }, ExportMode::Lossless, OutputCodec::Source);
+        req.speed = Some(2.0);
+        assert_eq!(prepare(&ff(), &loud, &KF, &req, no_report).err().unwrap(), Msg::SpeedNeedsPrecise);
+        // 1× is allowed on lossless (no speed change).
+        req.speed = Some(1.0);
+        assert!(prepare(&ff(), &loud, &KF, &req, no_report).is_ok());
+
+        // Whole file at 2× in precise mode: AAC is re-encoded (not copied), length and total_secs halve.
+        req.mode = ExportMode::Precise;
+        req.codec = OutputCodec::Hevc;
+        req.speed = Some(2.0);
+        let prepared = prepare(&ff(), &loud, &KF, &req, || report(&[("libx265", "hevc", false)])).unwrap();
+        assert_eq!(prepared.summary().speed, Some(2.0));
+        assert_eq!(prepared.summary().audio, AudioPlan::Aac);
+        assert!((prepared.summary().length - 5.0).abs() < 1e-9);
+        let task = prepared.into_task(&|_| false).unwrap();
+        let Work::Attempts { total_secs, .. } = &task.work else { panic!() };
+        assert!((*total_secs - 5.0).abs() < 1e-9);
+
+        // Samples keep the source timeline (length = 10s, speed = 2.0) so windows cover the whole clip.
+        let samples = prepare_samples(&ff(), &loud, &KF, &req, &|| report(&[("libx265", "hevc", false)])).unwrap();
+        assert!((samples.length - 10.0).abs() < 1e-9);
+        assert_eq!(samples.speed, 2.0);
     }
 }

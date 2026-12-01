@@ -91,12 +91,13 @@ test("a GIF export: its name, what is sent, its line", () => {
   assert.equal(predictedExportName(info, gif, false), "제주 여행_trim.gif");
   assert.equal(predictedExportName(info, gif, true), "제주 여행.gif", "the whole file: .gif tells it apart");
   assert.equal(predictedExportName(info, gif, false, "cut"), "제주 여행_cut.gif");
-  const none = { videoShort: null, tenBit: false };
+  const none = { videoShort: null, tenBit: false, speed: null };
   assert.deepEqual(requestOptions({ ...gif, videoShort: 720, tenBit: true }), { mode: "precise", codec: "gif", quality: "balanced", frameRate: 15, gifShort: 360, removeAudio: false, ...none }, "a GIF sends no 해상도 · 10비트");
-  // A video sends its own rate, 해상도 and 10비트 and no GIF 크기; 무손실 sends none of them.
+  // A video sends its own rate, 해상도, 10비트 and speed and no GIF 크기; 무손실 sends none of them.
   const hevc = { ...gif, codec: "hevc" as const, frameRate: 30, videoShort: 720, tenBit: true };
-  assert.deepEqual(requestOptions(hevc), { mode: "precise", codec: "hevc", quality: "balanced", frameRate: 30, gifShort: null, removeAudio: false, videoShort: 720, tenBit: true });
-  assert.deepEqual(requestOptions({ ...hevc, mode: "lossless", codec: "source" }), { mode: "lossless", codec: "source", quality: "balanced", frameRate: null, gifShort: null, removeAudio: false, ...none });
+  assert.deepEqual(requestOptions(hevc), { mode: "precise", codec: "hevc", quality: "balanced", frameRate: 30, gifShort: null, removeAudio: false, videoShort: 720, tenBit: true, speed: null });
+  assert.deepEqual(requestOptions({ ...hevc, speed: 2 }), { mode: "precise", codec: "hevc", quality: "balanced", frameRate: 30, gifShort: null, removeAudio: false, videoShort: 720, tenBit: true, speed: 2 });
+  assert.deepEqual(requestOptions({ ...hevc, mode: "lossless", codec: "source", speed: 2 }), { mode: "lossless", codec: "source", quality: "balanced", frameRate: null, gifShort: null, removeAudio: false, ...none });
   // H.264 is 8-bit: no 10비트 sent.
   assert.equal(requestOptions({ ...hevc, codec: "h264" }).tenBit, false);
   assert.equal(requestOptions({ ...hevc, codec: "vp9" }).tenBit, true);
@@ -125,6 +126,7 @@ test("the queue names a GIF once and shows a changed frame rate", () => {
     keptRemovals: [],
     picture: [640, 360] as [number, number],
     frameRate: 15,
+    speed: null,
     masks: 0,
     overlays: 0,
   };
@@ -137,10 +139,15 @@ test("the queue names a GIF once and shows a changed frame rate", () => {
   assert.deepEqual(itemTags(ko, item), ["자르기 · 정밀", "GIF", "균형", "화면 640×360", "15fps"]);
   assert.deepEqual(itemTags(en, item).slice(-1), ["15 fps"]);
   assert.equal(waitingLine(ko, item), "자르기 · GIF · 균형 · 00:03.000");
-  // 일괄 변환 at 30 fps: the note under each 60 fps file, nothing under a 25 fps one.
+  const fastItem = { ...item, info: { ...item.info, summary: { ...summary, speed: 2 } } } as unknown as QueueItem;
+  assert.deepEqual(itemTags(ko, fastItem), ["자르기 · 정밀", "GIF", "균형", "화면 640×360", "2×", "15fps"]);
+  // 일괄 변환 at 30 fps: the note under each 60 fps file, nothing under a 25 fps one; 2× doubles 25 → 50 fps so 30 fps applies.
   const choice = { ...DEFAULT_CONVERT, frameRate: 30 };
   assert.ok(planNotes(ko, media("폰.mp4", video(60)), choice).includes("30fps로"));
   assert.ok(!planNotes(ko, media("캠.mp4", video(25)), choice).some((n) => n.includes("fps")));
+  const fastNotes = planNotes(ko, media("캠.mp4", video(25)), { ...choice, speed: 2 });
+  assert.ok(fastNotes.includes("30fps로"));
+  assert.ok(fastNotes.some((n) => n.startsWith("2× · ")));
 });
 
 // --- The export panel's rows (ExportSection's FrameRateGroup · GifSizeGroup · ExportFooter) ---------

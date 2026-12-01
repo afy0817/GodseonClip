@@ -34,16 +34,17 @@ test("each editor card sets what it is for and is found again", () => {
     assert.equal(exportTargetOf(applyExportTarget(applyExportTarget(DEFAULT_EXPORT, "gif"), id)), id, `${id} after another card`);
   }
   const send = (id: Parameters<typeof applyExportTarget>[1]) => requestOptions(applyExportTarget(DEFAULT_EXPORT, id));
-  assert.deepEqual(send("share"), { mode: "precise", codec: "h264", quality: "balanced", frameRate: null, gifShort: null, removeAudio: false, videoShort: 1080, tenBit: false });
-  assert.deepEqual(send("web"), { mode: "precise", codec: "vp9", quality: "balanced", frameRate: null, gifShort: null, removeAudio: false, videoShort: 1080, tenBit: false });
-  assert.deepEqual(send("archive"), { mode: "precise", codec: "hevc", quality: "high", frameRate: null, gifShort: null, removeAudio: false, videoShort: null, tenBit: true });
+  assert.deepEqual(send("share"), { mode: "precise", codec: "h264", quality: "balanced", frameRate: null, gifShort: null, removeAudio: false, videoShort: 1080, tenBit: false, speed: null });
+  assert.deepEqual(send("web"), { mode: "precise", codec: "vp9", quality: "balanced", frameRate: null, gifShort: null, removeAudio: false, videoShort: 1080, tenBit: false, speed: null });
+  assert.deepEqual(send("archive"), { mode: "precise", codec: "hevc", quality: "high", frameRate: null, gifShort: null, removeAudio: false, videoShort: null, tenBit: true, speed: null });
   assert.deepEqual(send("small").codec, "hevc");
-  assert.deepEqual(send("gif"), { mode: "precise", codec: "gif", quality: "balanced", frameRate: 15, gifShort: 360, removeAudio: false, videoShort: null, tenBit: false });
+  assert.deepEqual(send("gif"), { mode: "precise", codec: "gif", quality: "balanced", frameRate: 15, gifShort: 360, removeAudio: false, videoShort: null, tenBit: false, speed: null });
   assert.equal(predictedExportName(info, applyExportTarget(DEFAULT_EXPORT, "web"), false), "제주 여행_trim_vp9.webm");
   assert.equal(predictedExportName(info, applyExportTarget(DEFAULT_EXPORT, "share"), true), "제주 여행_h264.mp4");
   // A GIF card leaves the video's own settings for when a video card comes back.
   const custom = { ...applyExportTarget(DEFAULT_EXPORT, "share"), frameRate: 30 };
   assert.equal(exportTargetOf(custom), null, "changed in 고급: no card");
+  assert.equal(exportTargetOf({ ...applyExportTarget(DEFAULT_EXPORT, "share"), speed: 2 }), null, "changed speed in 고급: no card");
   assert.equal(applyExportTarget(custom, "gif").frameRate, 30);
   // Sound taken out in 고급 is no card either; a card puts it back.
   assert.equal(exportTargetOf({ ...applyExportTarget(DEFAULT_EXPORT, "small"), removeAudio: true }), null);

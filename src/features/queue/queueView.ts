@@ -7,6 +7,7 @@ import { say } from "../../lib/i18n/text.ts";
 import { formatBytes, formatTime } from "../../lib/time.ts";
 import { codecLabel, formatClock } from "../editor/format.ts";
 import { rateText } from "../editor/frameRate.ts";
+import { speedLabel } from "../editor/speed.ts";
 
 export interface QueueGroups {
   running: QueueItem[];
@@ -106,6 +107,7 @@ function convertTags(t: Messages, output: string, info: ConvertTask): string[] {
   const w = t.queueView;
   const tags = [t.kind.convert, codecLabel(s.codec), s.encoder, qualityLabel(t, info.quality)];
   if (s.scaled) tags.push(w.scaledTo(s.scaled[0], s.scaled[1]));
+  if (s.speed) tags.push(speedLabel(s.speed));
   if (s.frameRate) tags.push(w.fps(rateText(s.frameRate)));
   if (s.tenBit) tags.push(s.hdr ? w.tenBitHdr : w.tenBit);
   tags.push(containerTag(output, s.codec));
@@ -135,6 +137,7 @@ export function itemTags(t: Messages, item: QueueItem): string[] {
   if (s.encoder && !gif) tags.push(s.encoder);
   tags.push(qualityLabel(t, info.quality));
   if (s.picture) tags.push(w.picture(s.picture[0], s.picture[1]));
+  if (s.speed) tags.push(speedLabel(s.speed));
   if (s.frameRate) tags.push(w.fps(rateText(s.frameRate)));
   if (s.masks > 0) tags.push(w.masks(s.masks));
   if (s.overlays > 0) tags.push(w.overlays(s.overlays));

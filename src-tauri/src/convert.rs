@@ -60,6 +60,8 @@ pub struct ConvertSummary {
     pub scaled: Option<[u32; 2]>,
     /// Brought down to this many frames per second; None: every frame of the source.
     pub frame_rate: Option<f64>,
+    /// 배속 when not 1×; None: 1× speed.
+    pub speed: Option<f64>,
     pub audio: AudioOut,
     pub container: Container,
 }
@@ -132,7 +134,7 @@ pub fn prepare(ff: &FfmpegInfo, path: &str, info: &MediaInfo, settings: &Convert
         quality: settings.quality,
         estimated_bytes: None,
         summary: ConvertSummary {
-            length: plan.duration,
+            length: plan.output_duration(),
             codec: plan.codec,
             encoder: choice.label.clone(),
             fallback: choice.fallback_label.clone(),
@@ -140,6 +142,7 @@ pub fn prepare(ff: &FfmpegInfo, path: &str, info: &MediaInfo, settings: &Convert
             hdr: video.hdr,
             scaled,
             frame_rate: plan.fps,
+            speed: plan.speed,
             audio: plan.audio,
             container: plan.container,
         },
@@ -168,14 +171,19 @@ impl Prepared {
     pub fn settings_key(&self) -> String {
         let p = &self.plan;
         format!(
-            "{}|{:?}|{:?}|{:?}|{}|{:?}|{:?}|{:?}|{:?}",
-            self.choice.name, self.choice.fallback, self.quality, p.codec, p.ten_bit, p.fps, p.scale, p.audio, p.container
+            "{}|{:?}|{:?}|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}",
+            self.choice.name, self.choice.fallback, self.quality, p.codec, p.ten_bit, p.speed, p.fps, p.scale, p.audio, p.container
         )
     }
 
-    /// The whole file's length.
+    /// The whole source file's length (before 배속, for sample windows and scaling).
     pub fn duration(&self) -> f64 {
         self.plan.duration
+    }
+
+    /// 배속 multiplier (1.0 when unchanged).
+    pub fn speed(&self) -> f64 {
+        self.plan.speed.unwrap_or(1.0)
     }
 
     pub fn program(&self) -> &Path {
@@ -225,7 +233,7 @@ impl Prepared {
             attempts.push(Attempt { args: args(name)?, label: label.clone() });
         }
         let command_line = command::display_command(&program, &attempts[0].args);
-        let work = Work::Attempts { attempts, total_secs: plan.duration };
+        let work = Work::Attempts { attempts, total_secs: plan.output_duration() };
         Ok(Task { info: task, program, work, final_path, part, command_line })
     }
 }
@@ -560,7 +568,7 @@ mod tests {
 
     fn settings(codec: VideoCodec, container: Container, output_dir: Option<&str>, suffix: &str) -> ConvertSettings {
         ConvertSettings {
-            options: ConvertOptions { codec, container, resolution: Resolution::P1080, audio: AudioChoice::CopyOrAac, ten_bit: false, frame_rate: None },
+            options: ConvertOptions { codec, container, resolution: Resolution::P1080, audio: AudioChoice::CopyOrAac, ten_bit: false, frame_rate: None, speed: None },
             encoder: None,
             quality: Quality::Balanced,
             output_dir: output_dir.map(String::from),
@@ -685,5 +693,25 @@ mod tests {
         assert!(check_settings(&settings(VideoCodec::Hevc, Container::Mp4, None, "a/b")).is_err());
         let e = check_settings(&settings(VideoCodec::Hevc, Container::Mp4, Some("/없는 폴더/결과"), "_h265")).unwrap_err();
         assert_eq!(e, Msg::OutputFolderNotFound { path: "/없는 폴더/결과".into() });
+    }
+
+    #[test]
+    fn speed_updates_summary_length_audio_and_settings_key() {
+        let path = "/영상/테스트 클립 01.mp4";
+        let media = info(path, 1920, 1080, &["aac"]);
+        let base = settings(VideoCodec::Hevc, Container::Mp4, None, "_h265");
+        let mut fast = base.clone();
+        fast.options.speed = Some(2.0);
+        let p_base = prepare(&ff(true), path, &media, &base, &videotoolbox()).unwrap();
+        let p_fast = prepare(&ff(true), path, &media, &fast, &videotoolbox()).unwrap();
+        assert_ne!(p_base.settings_key(), p_fast.settings_key());
+        assert_eq!(p_fast.task().summary.speed, Some(2.0));
+        assert_eq!(p_fast.task().summary.audio, AudioOut::Aac { bitrate: 192 });
+        assert!((p_fast.task().summary.length - media.duration / 2.0).abs() < 1e-9);
+        assert!((p_fast.duration() - media.duration).abs() < 1e-9);
+        assert_eq!(p_fast.speed(), 2.0);
+        let task = p_fast.into_task(&|_| false).unwrap();
+        let Work::Attempts { total_secs, .. } = &task.work else { panic!() };
+        assert!((*total_secs - media.duration / 2.0).abs() < 1e-9);
     }
 }

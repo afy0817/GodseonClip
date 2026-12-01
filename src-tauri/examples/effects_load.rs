@@ -176,6 +176,7 @@ fn main() {
             remove_audio: false,
             video_short: None,
             ten_bit: false,
+            speed: None,
         };
         let prepared = export::prepare(&ff, &info, &keyframes, &req, || report.clone()).unwrap();
         let summary = prepared.summary().clone();
