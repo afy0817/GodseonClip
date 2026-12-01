@@ -678,8 +678,8 @@ pub fn gif_job(
     let first = args(command::GifPass::Palette)?;
     let second = args(command::GifPass::Frames)?;
     let length = match &source {
-        GifSource::Trim { plan, .. } => plan.duration,
-        GifSource::Cut { plan, .. } => plan.duration,
+        GifSource::Trim { plan, .. } => plan.output_duration(),
+        GifSource::Cut { plan, .. } => plan.output_duration(),
     };
     let command_line = [&first, &second].map(|a| command::display_command(ffmpeg, a)).join("\n");
     let folder = scratch.clone();

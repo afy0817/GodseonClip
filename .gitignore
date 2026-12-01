@@ -16,6 +16,8 @@ dist-ssr
 # sessions that clone the repo). `.claude/*`, not `.claude/`: an ignored folder cannot re-include a file.
 .claude/*
 !.claude/settings.json
+.agents/
+GEMINI.md
 
 # Editor directories and files
 .vscode/*

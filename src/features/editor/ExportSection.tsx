@@ -19,7 +19,10 @@ import {
 } from "./exportOptions";
 import { type ExportEstimate, sizeLine } from "./exportSize";
 import { codecLabel } from "./format";
-import { clampRate, GIF_MAX_FRAME_RATE, gifSizeButtons, MAX_FRAME_RATE, rateButtons, rateNote, rateText, sourceRate, videoSizeButtons } from "./frameRate";
+import { clampRate, effectiveRate, GIF_MAX_FRAME_RATE, gifSizeButtons, MAX_FRAME_RATE, rateButtons, rateNote, rateText, videoSizeButtons } from "./frameRate";
+import { SpeedGroup } from "./SpeedGroup";
+import { scaledDuration, speedValue } from "./speed";
+import { formatTime } from "../../lib/time";
 import type { ExportEncodersState } from "./useExportEncoders";
 import { PresetBar } from "../presets/PresetBar";
 import { exportChoiceOf, exportPresetOf, sameExport } from "../presets/presetView";
@@ -194,6 +197,16 @@ export function ExportSection(props: ExportProps) {
             </div>
           )}
 
+          {precise && v && (
+            <SpeedGroup
+              t={t}
+              speed={choice.speed}
+              onSpeed={(speed) => set({ speed })}
+              lengthText={props.length !== null ? formatTime(scaledDuration(props.length, choice.speed)) : null}
+              withAudio={!gif && !choice.removeAudio && (info?.audio.length ?? 0) > 0}
+            />
+          )}
+
           {/* A video and a GIF keep their own rate: 직접's typing does not carry over either. */}
           {precise && v && <FrameRateGroup key={gif ? "gif" : "video"} t={t} v={v} choice={choice} set={set} />}
 
@@ -299,8 +312,9 @@ function FrameRateGroup({ t, v, choice, set }: { t: Messages; v: VideoStream; ch
   const [typing, setTyping] = useState(false);
   const rate = gif ? choice.gifRate : choice.frameRate;
   const setRate = (r: number | null) => set(gif ? { gifRate: r } : { frameRate: r });
-  const b = rateButtons(v, rate, gif, typing);
-  const source = sourceRate(v);
+  const speed = speedValue(choice.speed);
+  const b = rateButtons(v, rate, gif, typing, speed);
+  const source = effectiveRate(v, speed);
   const pick = (r: number | null) => {
     setTyping(false);
     setRate(r);
@@ -345,7 +359,7 @@ function FrameRateGroup({ t, v, choice, set }: { t: Messages; v: VideoStream; ch
           <span aria-hidden="true">fps</span>
         </div>
       )}
-      <span className="ed-help">{rateNote(t, v, rate, gif)}</span>
+      <span className="ed-help">{rateNote(t, v, rate, gif, speed)}</span>
       {b.customPressed && <span className="ed-help">{w.rateRange(1, gif ? GIF_MAX_FRAME_RATE : MAX_FRAME_RATE)}</span>}
     </div>
   );

@@ -1526,6 +1526,7 @@ fn queue_export(
         remove_audio: false,
         video_short: None,
         ten_bit: false,
+        speed: None,
     };
     let prepared = export::prepare(ff, &info, &kf, &req, x265_only).unwrap();
     queue.add(|taken| prepared.into_task(taken)).unwrap()
@@ -1715,7 +1716,7 @@ fn convert_settings(
     suffix: &str,
 ) -> ConvertSettings {
     ConvertSettings {
-        options: command::ConvertOptions { codec, container, resolution, audio, ten_bit, frame_rate: None },
+        options: command::ConvertOptions { codec, container, resolution, audio, ten_bit, frame_rate: None, speed: None },
         encoder: encoder.map(String::from),
         quality: command::Quality::Balanced,
         output_dir: output_dir.map(|d| d.display().to_string()),
@@ -2162,6 +2163,7 @@ fn webm_vp9_and_h264_are_written_as_the_cards_ask() {
         remove_audio: false,
         video_short,
         ten_bit,
+        speed: None,
     };
     let export = |req: &ExportRequest| run_export(&ff, export::prepare(&ff, &info, &kf, req, software).unwrap());
     let trim = Edit::Trim { start: 1.0, end: 5.0 };
@@ -2318,6 +2320,7 @@ fn editor_estimate_is_close_to_the_size_the_export_makes() {
         remove_audio: false,
         video_short: None,
         ten_bit: false,
+        speed: None,
     };
     let mut picture = request(Edit::Trim { start: 10.0, end: 80.0 }, command::OutputCodec::Hevc);
     picture.effects.crop = Some(effects::Crop { x: 100, y: 30, width: 400, height: 300, ratio: None });
@@ -2942,6 +2945,7 @@ fn export_with_effects(
         remove_audio: false,
         video_short: None,
         ten_bit: false,
+        speed: None,
     };
     let prepared = export::prepare(ff, &info, &kf, &req, report).unwrap();
     let summary = prepared.summary().clone();
@@ -4000,6 +4004,7 @@ fn export_request(source: &Path, edit: Edit, codec: command::OutputCodec, qualit
         remove_audio: false,
         video_short: None,
         ten_bit: false,
+        speed: None,
     }
 }
 
@@ -4442,6 +4447,7 @@ fn remove_audio_leaves_a_result_without_sound() {
                 remove_audio,
                 video_short: None,
                 ten_bit: false,
+                speed: None,
             };
             let prepared = export::prepare(&ff, &info, &kf, &req, x265_only).unwrap();
             assert_eq!(prepared.summary().audio == command::AudioPlan::None, remove_audio, "{label}");
@@ -4503,6 +4509,7 @@ fn right_clicked_files_are_converted_with_the_starred_preset() {
         container: Container::Mp4,
         resolution: Resolution::Source,
         frame_rate: None,
+        speed: None,
         audio: AudioChoice::CopyOrAac,
         ten_bit: false,
         skip_same: true,
@@ -4554,5 +4561,121 @@ fn right_clicked_files_are_converted_with_the_starred_preset() {
     // No 대표 any more: nothing to convert with (lib.rs gives the files back for the 일괄 변환 list).
     presets::delete(&mut saved, presets::PresetKind::Convert, "공유용 H.265").unwrap();
     assert!(presets::quick_convert(&saved).is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// ---------------------------------------------------------------------------------------------
+// 배속 (speed): editor trim · cut · GIF and batch convert (2× · 0.25× chained atempo · 4× + fps
+// cap · WebM Opus), checking output length, frame count and audio click sync.
+
+#[test]
+#[ignore = "needs FFmpeg 6.0+ installed"]
+fn speed_changes_length_and_keeps_sound_in_sync() {
+    use command::{AudioChoice, Container, OutputCodec, Quality, Resolution, VideoCodec};
+    let ff = ffmpeg_or_panic();
+    assert!(ff.features.libx264 && ff.features.libx265, "needs x264 · x265");
+    let dir = temp_dir("배속 변환");
+    let clip = dir.join("테스트 클립 01.mp4");
+    make_clip(&ff, &clip);
+    let (info, kf) = opened(&ff, &clip);
+    let ffprobe = Path::new(&ff.ffprobe_path);
+
+    let req = |edit: Edit, codec: OutputCodec, speed: f64, frame_rate: Option<u32>| ExportRequest {
+        path: clip.display().to_string(),
+        edit,
+        mode: ExportMode::Precise,
+        codec,
+        quality: Quality::Balanced,
+        effects: Default::default(),
+        frame_rate,
+        gif_short: None,
+        remove_audio: false,
+        video_short: None,
+        ten_bit: false,
+        speed: Some(speed),
+    };
+
+    // 1. Precise trim [1.0, 7.0) at 2× → 3.0 s, click (at 3.0 s) lands at (3.0 - 1.0) / 2 = 1.0 s.
+    let trim_2x = run_export(&ff, export::prepare(&ff, &info, &kf, &req(Edit::Trim { start: 1.0, end: 7.0 }, OutputCodec::Hevc, 2.0, None), x265_only).unwrap());
+    let out_info = probe::probe(ffprobe, &trim_2x).unwrap();
+    assert!((out_info.duration - 3.0).abs() < 0.12, "trim 2× duration: {}", out_info.duration);
+    let click = click_time(&ff, &trim_2x);
+    assert!((click - 1.0).abs() < 0.05, "trim 2× click at {click:.3}s (expected 1.0s)");
+
+    // 2. Precise trim [2.0, 4.0) at 0.25× (chained atempo=0.5,atempo=0.5) → 8.0 s, click at 4.0 s
+    // (two-stage WSOLA stretches a 1 ms click across ~100 ms of overlap window, ~25 ms in source time).
+    let trim_slow = run_export(&ff, export::prepare(&ff, &info, &kf, &req(Edit::Trim { start: 2.0, end: 4.0 }, OutputCodec::Hevc, 0.25, None), x265_only).unwrap());
+    let out_info = probe::probe(ffprobe, &trim_slow).unwrap();
+    assert!((out_info.duration - 8.0).abs() < 0.2, "trim 0.25× duration: {}", out_info.duration);
+    let click = click_time(&ff, &trim_slow);
+    assert!((click - 4.0).abs() < 0.15, "trim 0.25× click at {click:.3}s (expected 4.0s)");
+
+    // 3. Precise trim [0.0, 8.0) at 4× with 25 fps cap: effective 100 fps capped to 25 fps → ~50 frames in 2.0 s.
+    let trim_4x = run_export(&ff, export::prepare(&ff, &info, &kf, &req(Edit::Trim { start: 0.0, end: 8.0 }, OutputCodec::Hevc, 4.0, Some(25)), x265_only).unwrap());
+    let out_info = probe::probe(ffprobe, &trim_4x).unwrap();
+    assert!((out_info.duration - 2.0).abs() < 0.12, "trim 4× duration: {}", out_info.duration);
+    let frames = video_frames(&ff, &trim_4x, None);
+    assert!((48..=52).contains(&frames.len()), "4× + 25fps cap frames: {}", frames.len());
+
+    // 4. Precise cut removing [1.0, 2.0) at 2× → kept 9.0 s → 4.5 s, click (was 3.0 → 2.0) lands at 1.0 s.
+    let cut_2x = run_export(&ff, export::prepare(&ff, &info, &kf, &req(Edit::Cut { removed: vec![plan::Range::new(1.0, 2.0)] }, OutputCodec::Hevc, 2.0, None), x265_only).unwrap());
+    let out_info = probe::probe(ffprobe, &cut_2x).unwrap();
+    assert!((out_info.duration - 4.5).abs() < 0.12, "cut 2× duration: {}", out_info.duration);
+    let click = click_time(&ff, &cut_2x);
+    assert!((click - 1.0).abs() < 0.05, "cut 2× click at {click:.3}s (expected 1.0s)");
+
+    // 5. GIF [2.0, 6.0) at 2× (10 fps) → 2.0 s.
+    let gif_2x = run_export(&ff, export::prepare(&ff, &info, &kf, &req(Edit::Trim { start: 2.0, end: 6.0 }, OutputCodec::Gif, 2.0, Some(10)), x265_only).unwrap());
+    let out_info = probe::probe(ffprobe, &gif_2x).unwrap();
+    assert!((out_info.duration - 2.0).abs() < 0.15, "gif 2× duration: {}", out_info.duration);
+
+    // 6. Batch convert whole 10 s clip at 2× (CopyOrAac forced to AAC) → 5.0 s, click at 1.5 s.
+    let jobs = Arc::new(JobManager::default());
+    let (tx, rx) = mpsc::channel();
+    let queue = Queue::new(jobs.clone(), 2, move |e: QueueEvent<ConvertTask>| {
+        let _ = tx.send(e);
+    });
+    let mut s2 = convert_settings(VideoCodec::Hevc, Container::Mp4, Resolution::Source, AudioChoice::CopyOrAac, false, None, Some(&dir), "_2x");
+    s2.options.speed = Some(2.0);
+    let queued = start_conversion(&ff, &queue, &x265_only(), &[&clip], s2);
+    assert_eq!(queued.queued.len(), 1);
+    let snap = wait_queue_of(&rx, "batch 2×", |s| s.items.iter().all(|i| i.state.finished()));
+    let item = &snap.items[0];
+    assert_eq!(item.state, ItemState::Done, "{:?} {:?}", item.error, item.log);
+    let conv_2x = PathBuf::from(&item.output);
+    let out_info = probe::probe(ffprobe, &conv_2x).unwrap();
+    assert!((out_info.duration - 5.0).abs() < 0.12, "convert 2× duration: {}", out_info.duration);
+    let click = click_time(&ff, &conv_2x);
+    assert!((click - 1.5).abs() < 0.05, "convert 2× click at {click:.3}s (expected 1.5s)");
+
+    // 7. Batch convert to WebM VP9 + Opus at 0.5× (when libvpx-vp9 and libopus exist) → 20.0 s, click at 6.0 s.
+    if ff.features.libopus && ff.video_encoders.iter().any(|e| e == "libvpx-vp9") {
+        let vp9_report = encoders::EncoderReport {
+            tests: vec![encoders::EncoderTest {
+                name: "libvpx-vp9".into(),
+                codec: "vp9".into(),
+                hardware: false,
+                ok: true,
+                millis: 1,
+                error: None,
+            }],
+            preferred_hevc: None,
+            preferred_av1: None,
+        };
+        let mut sw = convert_settings(VideoCodec::Vp9, Container::Webm, Resolution::Source, AudioChoice::CopyOrAac, false, None, Some(&dir), "_half");
+        sw.options.speed = Some(0.5);
+        let q = start_conversion(&ff, &queue, &vp9_report, &[&clip], sw);
+        let id = q.queued[0].id;
+        let snap = wait_queue_of(&rx, "batch webm 0.5×", |s| s.items.iter().any(|i| i.id == id && i.state.finished()));
+        let item = snap.items.iter().find(|i| i.id == id).unwrap();
+        assert_eq!(item.state, ItemState::Done, "{:?} {:?}", item.error, item.log);
+        let conv_half = PathBuf::from(&item.output);
+        let out_info = probe::probe(ffprobe, &conv_half).unwrap();
+        assert!((out_info.duration - 20.0).abs() < 0.2, "convert webm 0.5× duration: {}", out_info.duration);
+        let click = click_time(&ff, &conv_half);
+        assert!((click - 6.0).abs() < 0.08, "convert webm 0.5× click at {click:.3}s (expected 6.0s)");
+    }
+
+    assert!(leftovers(&dir).is_empty() && jobs.running_count() == 0);
     std::fs::remove_dir_all(&dir).unwrap();
 }

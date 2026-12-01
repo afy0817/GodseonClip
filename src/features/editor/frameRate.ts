@@ -6,6 +6,7 @@
 import type { VideoStream } from "../../lib/ipc";
 import type { Messages } from "../../lib/i18n/ko.ts";
 import { type Size, shortSideSize } from "./effects.ts";
+import { speedValue } from "./speed.ts";
 
 /** command::MAX_FRAME_RATE */
 export const MAX_FRAME_RATE = 120;
@@ -34,13 +35,21 @@ export function sourceRate(v: VideoStream): number | null {
   return null;
 }
 
+/** Source fps scaled by playback speed (what `fps` filter sees after `setpts`). */
+export function effectiveRate(v: VideoStream, speed: number | null = null): number | null {
+  const base = sourceRate(v);
+  if (base === null) return null;
+  const mult = speedValue(speed);
+  return mult === null ? base : base * mult;
+}
+
 /**
- * command::plan_frame_rate (for a cap in range): the result's fps, or null when every frame stays —
- * a cap at or above the source's rate never adds frames. A GIF always gets one: the cap, else the
- * source's rate, at most 50.
+ * command::plan_frame_rate_at (for a cap in range): the result's fps, or null when every frame stays —
+ * a cap at or above the effective rate never adds frames. A GIF always gets one: the cap, else the
+ * effective rate, at most 50.
  */
-export function resultRate(v: VideoStream, cap: number | null, gif: boolean): number | null {
-  const source = sourceRate(v);
+export function resultRate(v: VideoStream, cap: number | null, gif: boolean, speed: number | null = null): number | null {
+  const source = effectiveRate(v, speed);
   if (gif) {
     const limit = cap ?? GIF_MAX_FRAME_RATE;
     return source === null ? (cap ?? GIF_FALLBACK_FRAME_RATE) : Math.min(source, limit);
@@ -51,8 +60,8 @@ export function resultRate(v: VideoStream, cap: number | null, gif: boolean): nu
 }
 
 /** A preset button does something: it would bring the rate down. */
-export function ratePossible(v: VideoStream, rate: number, gif: boolean): boolean {
-  const source = sourceRate(v);
+export function ratePossible(v: VideoStream, rate: number, gif: boolean, speed: number | null = null): boolean {
+  const source = effectiveRate(v, speed);
   if (source === null) return true;
   return rate < (gif ? Math.min(source, GIF_MAX_FRAME_RATE) : source) - 0.01;
 }
@@ -95,26 +104,26 @@ export interface RateButtons {
  * above what the result already has is off, as 출력 크기's presets that would enlarge are, and a
  * chosen rate that does nothing shows as 원본.
  */
-export function rateButtons(v: VideoStream, rate: number | null, gif: boolean, typing: boolean): RateButtons {
+export function rateButtons(v: VideoStream, rate: number | null, gif: boolean, typing: boolean, speed: number | null = null): RateButtons {
   const presets = gif ? GIF_RATES : VIDEO_RATES;
   const custom = typing || (rate !== null && !presets.includes(rate));
   return {
-    sourcePressed: !custom && (rate === null || !ratePossible(v, rate, gif)),
+    sourcePressed: !custom && (rate === null || !ratePossible(v, rate, gif, speed)),
     presets: presets.map((value) => {
-      const possible = ratePossible(v, value, gif);
+      const possible = ratePossible(v, value, gif, speed);
       return { value, pressed: possible && !custom && rate === value, disabled: !possible };
     }),
     customPressed: custom,
-    start: clampRate(resultRate(v, rate, gif) ?? sourceRate(v) ?? 30, gif),
+    start: clampRate(resultRate(v, rate, gif, speed) ?? effectiveRate(v, speed) ?? 30, gif),
   };
 }
 
 /** The line under the 프레임레이트 buttons: what the result gets, from what the source has. */
-export function rateNote(t: Messages, v: VideoStream, rate: number | null, gif: boolean): string {
+export function rateNote(t: Messages, v: VideoStream, rate: number | null, gif: boolean, speed: number | null = null): string {
   const w = t.exportPanel;
-  const source = sourceRate(v);
+  const source = effectiveRate(v, speed);
   const sourceText = source !== null ? rateText(source) : null;
-  const out = resultRate(v, rate, gif);
+  const out = resultRate(v, rate, gif, speed);
   if (gif) {
     if (rate === null && source !== null && source > GIF_MAX_FRAME_RATE) return w.rateGifMax(rateText(source));
     return w.rateGif(rateText(out ?? GIF_FALLBACK_FRAME_RATE), sourceText);

@@ -52,6 +52,7 @@ GodseonClip is a desktop app that **trims video losslessly in seconds** or **cut
 | Simple · Advanced | Simple: “What's it for?” cards (As it is · Messaging · social · Small file · WebM for the web · GIF · Archive quality); Advanced: every setting + your own presets (saved under a name) |
 | Estimated size | Under the editor panel: original → estimated result size and savings (Precise test-encodes with the same settings) |
 | GIF | The trimmed part as an animated GIF — frame rate (15 fps by default) · size (360p by default) · a 256-color palette made for the clip, picture effects included |
+| Playback speed | 0.5× · 1× · 1.5× · 2× · 4× · Custom (0.25×–8×) in Precise exports (GIF included) and batch conversions, with pitch-preserved audio speed matching |
 | Frame rate | Bring Precise exports and batch conversions down to 60 · 30 · 24 fps and so on (never above the original) |
 | Remove sound | Export without an audio track — Lossless and Precise, Trim and Cut out alike |
 | Hardware encoding | VideoToolbox (macOS) · NVENC · QSV · AMF (Windows) · VAAPI (Linux), falls back to a CPU encoder on failure |
@@ -97,10 +98,10 @@ Windows files are signed with a SignPath Foundation certificate — check that `
 **You need:** [Node.js](https://nodejs.org) 24 (the TS tests use Node's built-in type stripping) · [Rust](https://rustup.rs) stable · the [Tauri 2 prerequisites](https://tauri.app/start/prerequisites/) (Xcode Command Line Tools on macOS, WebView2 · MSVC on Windows, webkit2gtk etc. on Ubuntu) · FFmpeg 6.0+
 
 ```bash
-npm install
-npm run tauri dev                              # run in development mode (the first run builds Rust for a few minutes)
-npm run tauri build                            # release build (src-tauri/target/release/bundle/)
-npm run tauri build -- --debug --bundles app   # quick macOS debug .app only
+pnpm install
+pnpm run tauri dev                             # run in development mode (the first run builds Rust for a few minutes)
+pnpm run tauri build                           # release build (src-tauri/target/release/bundle/)
+pnpm run tauri build --debug --bundles app     # quick macOS debug .app only
 ```
 
 ## How to use
@@ -125,7 +126,7 @@ Click **Open File** in the header, or drop a video from Finder or Explorer onto 
    - **Lossless** — copies the streams without re-encoding. Even 4K × 10 minutes takes about a second, but the start snaps to a keyframe. MP4 · MOV get an edit list so playback starts at the IN frame.
    - **Precise** — cuts exactly from the IN frame to the frame just before OUT, and re-encodes.
    **Simple · Advanced** in the tab's title bar: Simple sets things up from one “What's it for?” card (As it is · Messaging · social · Small file · WebM for the web · GIF · Archive quality); Advanced shows every setting below and saves the current ones as a **Preset** under a name — pick, rename, delete (the last mode is remembered).
-3. Video codec: **Original** (stream copy) · **H.264** · **H.265** · **AV1** · **VP9** (WebM, Opus sound) · **GIF** ([below](#4-gif--frame-rate)). Choosing any codec but Original or turning on a picture effect switches the mode to Precise. Precise also has a **Resolution** cap (Original · 1080p · 720p, never upscaled) and **10-bit** (H.265 · AV1 · VP9). Quality is **High** (for keeping) · **Balanced** (default) · **Small** (for sharing) — values tuned with VMAF so every encoder gives the same quality. Precise can also bring the **Frame rate** down. **Sound** is Keep / Remove — Remove saves the result without an audio track (Lossless and Precise alike; sound from a video put on top isn't mixed in either).
+3. Video codec: **Original** (stream copy) · **H.264** · **H.265** · **AV1** · **VP9** (WebM, Opus sound) · **GIF** ([below](#4-gif--frame-rate)). Choosing any codec but Original or turning on a picture effect switches the mode to Precise. Precise also has a **Resolution** cap (Original · 1080p · 720p, never upscaled) and **10-bit** (H.265 · AV1 · VP9). Quality is **High** (for keeping) · **Balanced** (default) · **Small** (for sharing) — values tuned with VMAF so every encoder gives the same quality. Precise can also adjust **Speed** (0.5× · 1× · 1.5× · 2× · 4× · Custom 0.25×–8×, keeping audio pitch) and bring the **Frame rate** down. **Sound** is Keep / Remove — Remove saves the result without an audio track (Lossless and Precise alike; sound from a video put on top isn't mixed in either).
 4. The **Size** line at the bottom of the panel shows the original → estimated result size and savings (Lossless: by the length kept; Precise: three 10-second parts of the result test-encoded with the same settings).
 5. **Export** adds a job to the queue, and you can open another file right away. The result is saved next to the original as `name_trim_h265.mp4` and so on.
 
@@ -194,7 +195,7 @@ Lay up to 4 other videos (picture in picture) or images (logo · watermark, PNG 
 **Batch convert** in the header converts many files to H.264 · H.265 · AV1 · VP9 at once.
 
 1. **Add Files · Add Folders**, or drop them. Folders are searched for videos including subfolders (up to 1000).
-2. Set things up on the right. **Simple** is one of four cards (Messaging · social · Small file · WebM for the web · Archive quality); **Advanced** sets output codec (H.264 · H.265 · AV1 · VP9) · encoder (Auto = hardware first, CPU if it fails · or a specific one) · quality · container (MP4 · MKV · MOV for H.264 · H.265, MP4 · MKV · WebM for AV1, WebM · MKV for VP9) · resolution (scale down to 1080 / 720 short side) · frame rate (bring down to 60 / 30 / 24 fps) · audio · 10-bit · skip files already in the output codec · save location · name ending (`_h264` · `_h265` · `_av1` · `_vp9` by default), and saves them as a **Preset**. The **★** next to a preset makes it the starred preset that [right-click convert](#12-right-click-convert) uses.
+2. Set things up on the right. **Simple** is one of four cards (Messaging · social · Small file · WebM for the web · Archive quality); **Advanced** sets output codec (H.264 · H.265 · AV1 · VP9) · encoder (Auto = hardware first, CPU if it fails · or a specific one) · quality · container (MP4 · MKV · MOV for H.264 · H.265, MP4 · MKV · WebM for AV1, WebM · MKV for VP9) · resolution (scale down to 1080 / 720 short side) · speed (0.5× · 1× · 1.5× · 2× · 4× · Custom 0.25×–8×) · frame rate (bring down to 60 / 30 / 24 fps) · audio · 10-bit · skip files already in the output codec · save location · name ending (`_h264` · `_h265` · `_av1` · `_vp9` by default), and saves them as a **Preset**. The **★** next to a preset makes it the starred preset that [right-click convert](#12-right-click-convert) uses.
 3. The **Est. size** column fills in file by file: three 10-second parts (at 1/6 · 1/2 · 5/6) are test-encoded with the same settings (the whole file if it's 45 s or shorter), and the total below shows the savings. Tests pause while the queue runs and run again when settings change.
 4. **Start Converting** makes one queue job per file, and each row's status follows its job.
 
@@ -266,13 +267,13 @@ They also work with a non-Latin keyboard layout active (the key in the same plac
 ## Development
 
 ```bash
-npm run test:rust     # Rust unit tests (no FFmpeg needed)
-npm run test:ts       # TS pure-function tests (Node's built-in runner)
-npm run build         # TypeScript check + front-end build
-npm run test:ffmpeg   # integration tests that need a real FFmpeg 6.0+
+pnpm run test:rust    # Rust unit tests (no FFmpeg needed)
+pnpm run test:ts      # TS pure-function tests (Node's built-in runner)
+pnpm run build        # TypeScript check + front-end build
+pnpm run test:ffmpeg  # integration tests that need a real FFmpeg 6.0+
 ```
 
-Integration tests with another FFmpeg: `GODSEON_FFMPEG=/path/to/ffmpeg npm run test:ffmpeg`
+Integration tests with another FFmpeg: `GODSEON_FFMPEG=/path/to/ffmpeg pnpm run test:ffmpeg`
 
 | Path | Role |
 |---|---|
@@ -299,6 +300,6 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 
 ## License
 
-[MIT](LICENSE). Open source components included: [Tauri](https://tauri.app) (MIT / Apache-2.0), [React](https://react.dev) (MIT), and other Rust · npm dependencies (MIT / Apache-2.0 and similar — `src-tauri/Cargo.lock`, `package-lock.json`).
+[MIT](LICENSE). Open source components included: [Tauri](https://tauri.app) (MIT / Apache-2.0), [React](https://react.dev) (MIT), and other Rust · npm dependencies (MIT / Apache-2.0 and similar — `src-tauri/Cargo.lock`, `pnpm-lock.yaml`).
 
 FFmpeg is not included in GodseonClip and has its own licenses (LGPL / GPL). Patent terms for H.265 (HEVC) output are for the user to check.

@@ -8,13 +8,14 @@ import { say } from "../../lib/i18n/text.ts";
 import type { ConvertChoice } from "../convert/convertView.ts";
 import { containersFor } from "../convert/convertView.ts";
 import type { ExportChoice } from "../editor/exportOptions.ts";
+import { speedValue } from "../editor/speed.ts";
 
 /** Same as presets::MAX_NAME_CHARS · MAX_PRESETS. */
 export const MAX_NAME_CHARS = 40;
 export const MAX_PRESETS = 30;
 
-const EXPORT_KEYS = ["mode", "codec", "quality", "frameRate", "gifRate", "gifShort", "removeAudio", "videoShort", "tenBit"] as const;
-const CONVERT_KEYS = ["codec", "encoder", "quality", "container", "resolution", "frameRate", "audio", "tenBit", "skipSame", "outputDir", "suffix"] as const;
+const EXPORT_KEYS = ["mode", "codec", "quality", "frameRate", "gifRate", "gifShort", "removeAudio", "videoShort", "tenBit", "speed"] as const;
+const CONVERT_KEYS = ["codec", "encoder", "quality", "container", "resolution", "frameRate", "speed", "audio", "tenBit", "skipSame", "outputDir", "suffix"] as const;
 
 export function exportPresetOf(c: ExportChoice): ExportPreset {
   return {
@@ -27,6 +28,7 @@ export function exportPresetOf(c: ExportChoice): ExportPreset {
     removeAudio: c.removeAudio,
     videoShort: c.videoShort,
     tenBit: c.tenBit,
+    speed: speedValue(c.speed),
   };
 }
 
@@ -43,6 +45,7 @@ export function convertPresetOf(c: ConvertChoice): ConvertPreset {
     container: c.container,
     resolution: c.resolution,
     frameRate: c.frameRate,
+    speed: speedValue(c.speed),
     audio: c.audio,
     tenBit: c.tenBit,
     skipSame: c.skipSame,

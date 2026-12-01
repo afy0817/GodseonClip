@@ -20,18 +20,18 @@ export const CONVERT_TARGETS: TargetId[] = ["share", "small", "web", "archive"];
 
 const EXPORT_SETTINGS: Record<TargetId, Partial<ExportChoice>> = {
   original: { mode: "lossless", codec: "source", removeAudio: false },
-  share: { mode: "precise", codec: "h264", quality: "balanced", frameRate: null, videoShort: 1080, tenBit: false, removeAudio: false },
-  small: { mode: "precise", codec: "hevc", quality: "small", frameRate: null, videoShort: null, tenBit: false, removeAudio: false },
-  web: { mode: "precise", codec: "vp9", quality: "balanced", frameRate: null, videoShort: 1080, tenBit: false, removeAudio: false },
-  gif: { mode: "precise", codec: "gif", quality: "balanced", gifRate: DEFAULT_GIF_RATE, gifShort: DEFAULT_GIF_SHORT },
-  archive: { mode: "precise", codec: "hevc", quality: "high", frameRate: null, videoShort: null, tenBit: true, removeAudio: false },
+  share: { mode: "precise", codec: "h264", quality: "balanced", frameRate: null, speed: null, videoShort: 1080, tenBit: false, removeAudio: false },
+  small: { mode: "precise", codec: "hevc", quality: "small", frameRate: null, speed: null, videoShort: null, tenBit: false, removeAudio: false },
+  web: { mode: "precise", codec: "vp9", quality: "balanced", frameRate: null, speed: null, videoShort: 1080, tenBit: false, removeAudio: false },
+  gif: { mode: "precise", codec: "gif", quality: "balanced", speed: null, gifRate: DEFAULT_GIF_RATE, gifShort: DEFAULT_GIF_SHORT },
+  archive: { mode: "precise", codec: "hevc", quality: "high", frameRate: null, speed: null, videoShort: null, tenBit: true, removeAudio: false },
 };
 
 const CONVERT_SETTINGS: Record<Exclude<TargetId, "original" | "gif">, Partial<ConvertChoice>> = {
-  share: { codec: "h264", container: "mp4", resolution: "p1080", quality: "balanced", tenBit: false, frameRate: null, audio: "copyOrAac", encoder: null },
-  small: { codec: "hevc", container: "mp4", resolution: "source", quality: "small", tenBit: false, frameRate: null, audio: "copyOrAac", encoder: null },
-  web: { codec: "vp9", container: "webm", resolution: "p1080", quality: "balanced", tenBit: false, frameRate: null, audio: "copyOrAac", encoder: null },
-  archive: { codec: "hevc", container: "mp4", resolution: "source", quality: "high", tenBit: true, frameRate: null, audio: "copyOrAac", encoder: null },
+  share: { codec: "h264", container: "mp4", resolution: "p1080", quality: "balanced", tenBit: false, frameRate: null, speed: null, audio: "copyOrAac", encoder: null },
+  small: { codec: "hevc", container: "mp4", resolution: "source", quality: "small", tenBit: false, frameRate: null, speed: null, audio: "copyOrAac", encoder: null },
+  web: { codec: "vp9", container: "webm", resolution: "p1080", quality: "balanced", tenBit: false, frameRate: null, speed: null, audio: "copyOrAac", encoder: null },
+  archive: { codec: "hevc", container: "mp4", resolution: "source", quality: "high", tenBit: true, frameRate: null, speed: null, audio: "copyOrAac", encoder: null },
 };
 
 function convertSettings(id: TargetId): Partial<ConvertChoice> {

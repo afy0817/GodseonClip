@@ -64,6 +64,8 @@ export type Msg =
   | { code: "effectsNeedPrecise" }
   | { code: "frameRateNeedsPrecise" }
   | { code: "frameRateOutOfRange"; min: number; max: number }
+  | { code: "speedNeedsPrecise" }
+  | { code: "speedOutOfRange"; min: number; max: number }
   | { code: "cropOutsidePicture"; width: number; height: number }
   | { code: "cropTooSmall"; min: number }
   | { code: "outputSizeInvalid"; min: number; max: number }
@@ -421,6 +423,8 @@ export interface ExportRequest {
   videoShort: number | null;
   /** 10비트: 정밀 H.265 · AV1 · VP9, 10 bits for an 8-bit source too. */
   tenBit: boolean;
+  /** 배속: 정밀 only, 0.25–8× (null or 1: 1× speed). */
+  speed: number | null;
 }
 
 export interface ExportSummary {
@@ -444,6 +448,8 @@ export interface ExportSummary {
   picture: [number, number] | null;
   /** The result's fps when 프레임레이트 (or a GIF) changes it; null: the source's. */
   frameRate: number | null;
+  /** 배속 when not 1×; null: 1× speed. */
+  speed: number | null;
   /** 모자이크 · 블러 boxes that show in the result. */
   masks: number;
   /** PiP files that show in the result. */
@@ -486,6 +492,8 @@ export interface ConvertSettings {
   tenBit: boolean;
   /** 프레임레이트: at most this many fps (never more than the source has); null: 원본. */
   frameRate: number | null;
+  /** 배속: 0.25–8×; null or 1: 1× speed. */
+  speed: number | null;
   /** null: "자동" (hardware first, then software); else an encoder name from encoderOptions. */
   encoder: string | null;
   quality: Quality;
@@ -514,6 +522,8 @@ export interface ConvertSummary {
   scaled: [number, number] | null;
   /** Brought down to this many fps; null: every frame of the source. */
   frameRate: number | null;
+  /** 배속 when not 1×; null: 1× speed. */
+  speed: number | null;
   audio: AudioOut;
   container: Container;
 }
@@ -729,6 +739,7 @@ export interface ExportPreset {
   removeAudio: boolean;
   videoShort: number | null;
   tenBit: boolean;
+  speed: number | null;
 }
 
 /** presets::ConvertPreset — the 일괄 변환 settings as the screen holds them (convertView.ts ConvertChoice). */
@@ -739,6 +750,7 @@ export interface ConvertPreset {
   container: Container;
   resolution: Resolution;
   frameRate: number | null;
+  speed: number | null;
   audio: AudioChoice;
   tenBit: boolean;
   skipSame: boolean;

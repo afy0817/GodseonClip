@@ -50,6 +50,8 @@ pub struct ExportPreset {
     pub video_short: Option<u32>,
     #[serde(default)]
     pub ten_bit: bool,
+    #[serde(default)]
+    pub speed: Option<f64>,
 }
 
 /// The 일괄 변환 settings, as the screen holds them (`suffix` None: the codec's own ending).
@@ -64,6 +66,8 @@ pub struct ConvertPreset {
     pub resolution: Resolution,
     #[serde(default)]
     pub frame_rate: Option<u32>,
+    #[serde(default)]
+    pub speed: Option<f64>,
     pub audio: AudioChoice,
     pub ten_bit: bool,
     pub skip_same: bool,
@@ -174,7 +178,8 @@ pub fn check_export(p: &ExportPreset) -> Result<(), Msg> {
         Some(s) if !(16..=8192).contains(&s) => return Err(Msg::OutputSizeInvalid { min: 16, max: 8192 }),
         _ => {}
     }
-    command::plan_video_scale([8192, 8192], p.video_short).map(|_| ())
+    command::plan_video_scale([8192, 8192], p.video_short)?;
+    command::plan_speed(p.speed).map(|_| ())
 }
 
 /// What the convert screen could send: H.265 or AV1 in a container that holds it, a rate in range, a
@@ -182,6 +187,7 @@ pub fn check_export(p: &ExportPreset) -> Result<(), Msg> {
 pub fn check_convert(p: &ConvertPreset) -> Result<(), Msg> {
     command::check_convert_codec(p.codec, p.container)?;
     check_rate(p.frame_rate, command::MAX_FRAME_RATE)?;
+    command::plan_speed(p.speed)?;
     match &p.suffix {
         Some(s) => command::check_name_suffix(s),
         None => Ok(()),
@@ -264,6 +270,7 @@ mod tests {
             remove_audio: false,
             video_short: None,
             ten_bit: false,
+            speed: None,
         }
     }
 
@@ -275,6 +282,7 @@ mod tests {
             container: Container::Mkv,
             resolution: Resolution::P720,
             frame_rate: Some(30),
+            speed: None,
             audio: AudioChoice::Aac128,
             ten_bit: true,
             skip_same: true,
@@ -419,5 +427,23 @@ mod tests {
         assert_eq!(list(&s).export.len(), 1);
         delete(&mut s, PresetKind::Export, "새 버전 아님").unwrap();
         assert_eq!(s.presets, vec![newer, other]);
+    }
+
+    #[test]
+    fn presets_keep_and_validate_speed() {
+        let mut s = Settings::default();
+        let mut ep = export(OutputCodec::Hevc, ExportMode::Precise);
+        ep.speed = Some(2.0);
+        save_export(&mut s, "2배속 내보내기", &ep).unwrap();
+        let mut cp = convert();
+        cp.speed = Some(0.5);
+        save_convert(&mut s, "슬로우 변환", &cp).unwrap();
+        let listed = list(&s);
+        assert_eq!(listed.export[0].settings.speed, Some(2.0));
+        assert_eq!(listed.convert[0].settings.speed, Some(0.5));
+        ep.speed = Some(10.0);
+        assert_eq!(save_export(&mut s, "잘못된 배속", &ep).unwrap_err(), Msg::SpeedOutOfRange { min: 0.25, max: 8.0 });
+        cp.speed = Some(0.1);
+        assert_eq!(save_convert(&mut s, "잘못된 배속", &cp).unwrap_err(), Msg::SpeedOutOfRange { min: 0.25, max: 8.0 });
     }
 }

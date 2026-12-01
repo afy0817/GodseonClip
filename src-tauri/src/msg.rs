@@ -84,6 +84,10 @@ pub enum Msg {
     FrameRateNeedsPrecise,
     /// 프레임레이트 outside `min` … `max` frames per second (a GIF's `max` is lower).
     FrameRateOutOfRange { min: u32, max: u32 },
+    /// 배속 needs re-encoding (무손실 was asked with one).
+    SpeedNeedsPrecise,
+    /// 배속 outside `min` … `max`×.
+    SpeedOutOfRange { min: f64, max: f64 },
     /// The crop box is not inside the `width` × `height` (upright) picture.
     CropOutsidePicture { width: u32, height: u32 },
     CropTooSmall { min: u32 },
