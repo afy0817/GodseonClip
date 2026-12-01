@@ -51,39 +51,41 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
+          cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"
-      - run: npm ci
-      - run: npm run test:ts
-      - run: npm run build
-      - run: npm run test:rust
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run test:ts
+      - run: pnpm run build
+      - run: pnpm run test:rust
 
   macos:
     needs: test
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
+          cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"
-      - run: npm ci
+      - run: pnpm install --frozen-lockfile
       - name: Build dmg (universal — Apple Silicon · Intel)
         env:
           APPLE_SIGNING_IDENTITY: "-" # 개발자 인증서 없이 ad-hoc 서명
-        run: npm run tauri build -- --target universal-apple-darwin --bundles app,dmg
+        run: pnpm run tauri build --target universal-apple-darwin --bundles app,dmg
       - name: 이름 붙이기
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
@@ -108,10 +110,11 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
+          cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -126,10 +129,10 @@ jobs:
           if [ ! -f "$ISCC" ]; then choco install innosetup -y --no-progress; fi
           echo "ISCC=$ISCC" >> "$GITHUB_ENV"
           echo "서명: $SIGN"
-      - run: npm ci
+      - run: pnpm install --frozen-lockfile
       - name: Build GodseonClip.exe (build/windows)
         run: |
-          npm run tauri build -- --no-bundle
+          pnpm run tauri build --no-bundle
           mkdir -p build/windows release
           cp src-tauri/target/release/godseon-clip.exe build/windows/GodseonClip.exe
           cp LICENSE build/windows/LICENSE.txt
@@ -230,17 +233,18 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
+          cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"
-      - run: npm ci
+      - run: pnpm install --frozen-lockfile
       - name: Build deb and AppImage (x64)
-        run: npm run tauri build -- --bundles deb,appimage
+        run: pnpm run tauri build --bundles deb,appimage
       - name: 이름 붙이기
         run: |
           VERSION="${GITHUB_REF_NAME#v}"

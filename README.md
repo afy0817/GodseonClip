@@ -97,10 +97,10 @@ Windows 파일은 SignPath Foundation 인증서로 서명합니다 — `GodseonC
 **필요한 것:** [Node.js](https://nodejs.org) 24 (TS 테스트가 Node 내장 타입 제거를 씀) · [Rust](https://rustup.rs) stable · [Tauri 2 사전 요구 사항](https://tauri.app/start/prerequisites/) (macOS는 Xcode Command Line Tools, Windows는 WebView2 · MSVC, Ubuntu는 webkit2gtk 등) · FFmpeg 6.0+
 
 ```bash
-npm install
-npm run tauri dev                          # 개발 모드로 실행 (첫 실행은 Rust 빌드로 몇 분)
-npm run tauri build                        # 배포용 빌드 (src-tauri/target/release/bundle/)
-npm run tauri build -- --debug --bundles app   # macOS 디버그 .app만 빠르게
+pnpm install
+pnpm run tauri dev                         # 개발 모드로 실행 (첫 실행은 Rust 빌드로 몇 분)
+pnpm run tauri build                       # 배포용 빌드 (src-tauri/target/release/bundle/)
+pnpm run tauri build --debug --bundles app # macOS 디버그 .app만 빠르게
 ```
 
 ## 사용법
@@ -268,13 +268,13 @@ H.264 · H.265 · AV1로 정밀 내보내기를 할 때도 **프레임레이트*
 ## 개발
 
 ```bash
-npm run test:rust     # Rust 단위 테스트 (FFmpeg 불필요)
-npm run test:ts       # TS 순수 함수 테스트 (Node 내장 러너)
-npm run build         # TypeScript 검사 + 프런트엔드 빌드
-npm run test:ffmpeg   # 실제 FFmpeg 6.0+가 필요한 통합 테스트
+pnpm run test:rust    # Rust 단위 테스트 (FFmpeg 불필요)
+pnpm run test:ts      # TS 순수 함수 테스트 (Node 내장 러너)
+pnpm run build        # TypeScript 검사 + 프런트엔드 빌드
+pnpm run test:ffmpeg  # 실제 FFmpeg 6.0+가 필요한 통합 테스트
 ```
 
-다른 FFmpeg로 통합 테스트: `GODSEON_FFMPEG=/path/to/ffmpeg npm run test:ffmpeg`
+다른 FFmpeg로 통합 테스트: `GODSEON_FFMPEG=/path/to/ffmpeg pnpm run test:ffmpeg`
 
 | 경로 | 역할 |
 |---|---|
@@ -301,6 +301,6 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 
 ## 라이선스
 
-[MIT](LICENSE). 들어 있는 오픈 소스 구성 요소: [Tauri](https://tauri.app) (MIT / Apache-2.0), [React](https://react.dev) (MIT), 그 밖의 Rust · npm 의존성 (MIT / Apache-2.0 등 — `src-tauri/Cargo.lock`, `package-lock.json`).
+[MIT](LICENSE). 들어 있는 오픈 소스 구성 요소: [Tauri](https://tauri.app) (MIT / Apache-2.0), [React](https://react.dev) (MIT), 그 밖의 Rust · npm 의존성 (MIT / Apache-2.0 등 — `src-tauri/Cargo.lock`, `pnpm-lock.yaml`).
 
 FFmpeg는 GodseonClip에 포함되지 않으며 자체 라이선스(LGPL / GPL)를 따릅니다. H.265(HEVC)로 인코딩한 결과물의 특허 조건은 쓰는 쪽에서 확인해야 합니다.

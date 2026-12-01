@@ -97,10 +97,10 @@ Windows files are signed with a SignPath Foundation certificate — check that `
 **You need:** [Node.js](https://nodejs.org) 24 (the TS tests use Node's built-in type stripping) · [Rust](https://rustup.rs) stable · the [Tauri 2 prerequisites](https://tauri.app/start/prerequisites/) (Xcode Command Line Tools on macOS, WebView2 · MSVC on Windows, webkit2gtk etc. on Ubuntu) · FFmpeg 6.0+
 
 ```bash
-npm install
-npm run tauri dev                              # run in development mode (the first run builds Rust for a few minutes)
-npm run tauri build                            # release build (src-tauri/target/release/bundle/)
-npm run tauri build -- --debug --bundles app   # quick macOS debug .app only
+pnpm install
+pnpm run tauri dev                             # run in development mode (the first run builds Rust for a few minutes)
+pnpm run tauri build                           # release build (src-tauri/target/release/bundle/)
+pnpm run tauri build --debug --bundles app     # quick macOS debug .app only
 ```
 
 ## How to use
@@ -266,13 +266,13 @@ They also work with a non-Latin keyboard layout active (the key in the same plac
 ## Development
 
 ```bash
-npm run test:rust     # Rust unit tests (no FFmpeg needed)
-npm run test:ts       # TS pure-function tests (Node's built-in runner)
-npm run build         # TypeScript check + front-end build
-npm run test:ffmpeg   # integration tests that need a real FFmpeg 6.0+
+pnpm run test:rust    # Rust unit tests (no FFmpeg needed)
+pnpm run test:ts      # TS pure-function tests (Node's built-in runner)
+pnpm run build        # TypeScript check + front-end build
+pnpm run test:ffmpeg  # integration tests that need a real FFmpeg 6.0+
 ```
 
-Integration tests with another FFmpeg: `GODSEON_FFMPEG=/path/to/ffmpeg npm run test:ffmpeg`
+Integration tests with another FFmpeg: `GODSEON_FFMPEG=/path/to/ffmpeg pnpm run test:ffmpeg`
 
 | Path | Role |
 |---|---|
@@ -299,6 +299,6 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 
 ## License
 
-[MIT](LICENSE). Open source components included: [Tauri](https://tauri.app) (MIT / Apache-2.0), [React](https://react.dev) (MIT), and other Rust · npm dependencies (MIT / Apache-2.0 and similar — `src-tauri/Cargo.lock`, `package-lock.json`).
+[MIT](LICENSE). Open source components included: [Tauri](https://tauri.app) (MIT / Apache-2.0), [React](https://react.dev) (MIT), and other Rust · npm dependencies (MIT / Apache-2.0 and similar — `src-tauri/Cargo.lock`, `pnpm-lock.yaml`).
 
 FFmpeg is not included in GodseonClip and has its own licenses (LGPL / GPL). Patent terms for H.265 (HEVC) output are for the user to check.
