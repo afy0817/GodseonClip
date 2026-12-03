@@ -1,6 +1,6 @@
 [package]
 name = "godseon-clip"
-version = "1.3.0"
+version = "1.3.1"
 description = "Cross-platform video trim, cut-out and H.265 / AV1 converter"
 authors = ["Godseon"]
 license = "MIT"
@@ -9,7 +9,6 @@ edition = "2024"
 [lib]
 # The `_lib` suffix keeps the lib name distinct from the bin name (cargo#8519 on Windows).
 name = "godseon_clip_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

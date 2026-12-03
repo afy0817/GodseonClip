@@ -7,7 +7,7 @@ name: Release
 # SIGNPATH_API_TOKEN, 변수(Variables)에 SIGNPATH_ORGANIZATION_ID가 있을 때만 서명한다 (없으면 서명 없이 빌드).
 # 서명 요청은 릴리즈마다 두 번이고 SignPath에서 승인해야 끝난다: 1) GodseonClip.exe + 제거 프로그램  2) 설치 파일.
 # SignPath에 넣을 아티팩트 설정은 .signpath/artifact-configurations/*.xml, 설치 파일은 packaging/windows/GodseonClip.iss (Inno Setup).
-# macOS는 Developer ID가 없어 ad-hoc 서명(공증 없음). FFmpeg는 동봉하지 않는다 (앱이 사용자 설치본을 찾는다).
+# macOS는 Developer ID가 없어 자체 서명 인증서(Secrets MACOS_CERTIFICATE · MACOS_CERTIFICATE_PASSWORD · MACOS_SIGNING_IDENTITY)로 서명한다(미설정 시 ad-hoc, 공증 없음). FFmpeg는 동봉하지 않는다 (앱이 사용자 설치본을 찾는다).
 on:
   push:
     tags: ["v*"]
@@ -68,6 +68,8 @@ jobs:
   macos:
     needs: test
     runs-on: macos-latest
+    env:
+      MACOS_SIGN: ${{ secrets.MACOS_CERTIFICATE != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' && secrets.MACOS_SIGNING_IDENTITY != '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
@@ -82,10 +84,46 @@ jobs:
         with:
           workspaces: "./src-tauri -> target"
       - run: pnpm install --frozen-lockfile
+      - name: Import macOS code signing certificate
+        if: env.MACOS_SIGN == 'true'
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          CERT_PATH="$RUNNER_TEMP/macos-signing.p12"
+          KEYCHAIN_PATH="$RUNNER_TEMP/godseonclip-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -base64 24)"
+          trap 'rm -f "$CERT_PATH"' EXIT
+          echo "$MACOS_CERTIFICATE" | tr -d '\n' | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -k "$KEYCHAIN_PATH" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          KEYCHAINS=("$KEYCHAIN_PATH")
+          while IFS= read -r kc; do
+            kc="${kc#"${kc%%[![:space:]]*}"}"
+            kc="${kc%\"}"
+            kc="${kc#\"}"
+            if [ -n "$kc" ]; then
+              KEYCHAINS+=("$kc")
+            fi
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "${KEYCHAINS[@]}"
+          security find-identity -p codesigning "$KEYCHAIN_PATH"
+          echo "MACOS_SIGNING_KEYCHAIN=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
       - name: Build dmg (universal — Apple Silicon · Intel)
         env:
-          APPLE_SIGNING_IDENTITY: "-" # 개발자 인증서 없이 ad-hoc 서명
+          APPLE_SIGNING_IDENTITY: ${{ env.MACOS_SIGN == 'true' && secrets.MACOS_SIGNING_IDENTITY || '-' }}
         run: pnpm run tauri build --target universal-apple-darwin --bundles app,dmg
+      - name: Verify macOS signature requirement
+        run: |
+          APP_SRC="$(ls -d src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app | head -n 1)"
+          codesign -dv -r - "$APP_SRC" 2>&1
+          codesign --verify --deep --strict --verbose=2 "$APP_SRC"
+      - name: Clean up macOS signing keychain
+        if: always() && env.MACOS_SIGNING_KEYCHAIN != ''
+        run: security delete-keychain "$MACOS_SIGNING_KEYCHAIN" || true
       - name: 이름 붙이기
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
