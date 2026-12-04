@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Convert with GodseonClip
+Name[ko]=GodseonClip으로 변환
+Comment=Convert video files immediately with the starred GodseonClip preset
+Comment[ko]=대표 프리셋으로 영상 파일을 바로 변환합니다
+Exec=godseon-clip --convert %F
+Icon=godseon-clip
+Terminal=false
+NoDisplay=true
+Categories=AudioVideo;Video;
+MimeType=video/mp4;video/x-m4v;video/quicktime;video/x-matroska;video/webm;video/x-msvideo;video/x-ms-wmv;video/x-ms-asf;video/x-flv;video/mp2t;video/mpeg;video/3gpp;video/3gpp2;video/ogg;application/mxf;video/dv;

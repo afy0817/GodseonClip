@@ -49,6 +49,8 @@ interface Props {
   ffmpeg: FfmpegState & { info: FfmpegInfo | null };
   /** 자르기 / 구간 제거 (the other screens' header switches it too). */
   mode: EditorMode;
+  /** External file handed to the editor (Open With / right-click Open), a new id each time. */
+  incoming?: { id: number; path: string } | null;
   /** The header's work kinds (App switches the mode or the screen). */
   onKind: (k: WorkKind) => void;
   queue: QueueState;
@@ -69,7 +71,7 @@ const NO_CUTS: Cuts = { removed: [], selected: null };
 /** Length of a range added at the playhead without I · O marks. */
 const DEFAULT_CUT_LENGTH = 5;
 
-export function EditorScreen({ active, ffmpeg, mode, onKind, queue, queueCount, onOpenQueue, onOpenSettings }: Props) {
+export function EditorScreen({ active, ffmpeg, mode, incoming, onKind, queue, queueCount, onOpenQueue, onOpenSettings }: Props) {
   const t = useT();
   const videoRef = useRef<HTMLVideoElement>(null);
   const [probe, setProbe] = useState<ProbeResult | null>(null);
@@ -181,6 +183,14 @@ export function EditorScreen({ active, ffmpeg, mode, onKind, queue, queueCount, 
       setOpening(false);
     }
   }, [pause, probe?.info.path]);
+
+  // Open a file sent from Finder / Explorer / Linux once FFmpeg is ready.
+  const openedId = useRef(0);
+  useEffect(() => {
+    if (!incoming || !ffmpeg.ready || incoming.id === openedId.current) return;
+    openedId.current = incoming.id;
+    void openPath(incoming.path);
+  }, [incoming, ffmpeg.ready, openPath]);
 
   // One at a time: `opening` is set only once there is a path, so a drop while the file dialog is
   // up would otherwise race the dialog's answer.

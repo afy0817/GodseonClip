@@ -1774,7 +1774,14 @@ impl Container {
         }
     }
 
-    fn holds(self, codec: VideoCodec) -> bool {
+    pub fn default_for(codec: VideoCodec) -> Self {
+        match codec {
+            VideoCodec::Vp9 => Container::Webm,
+            _ => Container::Mp4,
+        }
+    }
+
+    pub fn holds(self, codec: VideoCodec) -> bool {
         match codec {
             VideoCodec::Hevc => matches!(self, Container::Mp4 | Container::Mkv | Container::Mov),
             VideoCodec::Av1 => matches!(self, Container::Mp4 | Container::Mkv | Container::Webm),
@@ -1816,22 +1823,32 @@ pub enum Resolution {
 }
 
 impl Resolution {
-    fn short_side(self) -> Option<u32> {
+    pub fn short_side(self) -> Option<u32> {
         match self {
             Resolution::Source => None,
             Resolution::P1080 => Some(1080),
             Resolution::P720 => Some(720),
         }
     }
+
+    pub fn from_short_side(short: Option<u32>) -> Option<Self> {
+        match short {
+            None => Some(Resolution::Source),
+            Some(1080) => Some(Resolution::P1080),
+            Some(720) => Some(Resolution::P720),
+            Some(_) => None,
+        }
+    }
 }
 
-/// 오디오: "가능하면 복사, 아니면 AAC 192k" · "항상 AAC 192k" · "항상 AAC 128k".
+/// 오디오: "가능하면 복사, 아니면 AAC 192k" · "항상 AAC 192k" · "항상 AAC 128k" · "소리 제거".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AudioChoice {
     CopyOrAac,
     Aac192,
     Aac128,
+    None,
 }
 
 /// What a conversion does with the audio tracks (all of them alike).
@@ -1954,7 +1971,7 @@ pub fn plan_convert(info: &MediaInfo, opts: &ConvertOptions) -> Result<ConvertPl
         None => (None, [w, h]),
     };
     let copyable = !info.audio.is_empty() && info.audio.iter().all(|a| opts.container.copies(&a.codec));
-    let audio = if info.audio.is_empty() {
+    let audio = if info.audio.is_empty() || opts.audio == AudioChoice::None {
         AudioOut::None
     } else if opts.audio == AudioChoice::CopyOrAac && copyable && speed.is_none() {
         AudioOut::Copy
@@ -3580,6 +3597,8 @@ mod tests {
         assert_eq!(audio(&["opus"], Container::Webm, Aac192), AudioOut::Opus { bitrate: OPUS_BITRATE }, "always re-encoded");
         assert_eq!(audio(&["aac"], Container::Mp4, Aac192), AudioOut::Aac { bitrate: 192 });
         assert_eq!(audio(&["aac"], Container::Mkv, Aac128), AudioOut::Aac { bitrate: 128 });
+        assert_eq!(audio(&["aac"], Container::Mp4, None), AudioOut::None);
+        assert_eq!(audio(&["opus"], Container::Webm, None), AudioOut::None);
         assert_eq!(audio(&[], Container::Mp4, Aac128), AudioOut::None);
     }
 

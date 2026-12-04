@@ -93,15 +93,18 @@ export function containersFor(codec: ConvertCodec): Container[] {
 }
 
 const RESOLUTION_VALUES: Resolution[] = ["source", "p1080", "p720"];
-const AUDIO_VALUES: AudioChoice[] = ["copyOrAac", "aac192", "aac128"];
+const AUDIO_VALUES: AudioChoice[] = ["copyOrAac", "aac192", "aac128", "none"];
 
 export function resolutions(t: Messages): { value: Resolution; label: string }[] {
   return RESOLUTION_VALUES.map((value) => ({ value, label: t.convert.resolution[value] }));
 }
 
-/** 원본 유지 · 60 · 30 · 24 fps로 줄이기 (the editor's video presets). */
-export function frameRates(t: Messages): { value: number | null; label: string }[] {
-  return [{ value: null, label: t.convert.frameRate.source }, ...VIDEO_RATES.map((n) => ({ value: n, label: t.convert.frameRate.cap(n) }))];
+/** 원본 유지 · 60 · 30 · 24 fps로 줄이기 (plus any custom cap brought in from a shared preset). */
+export function frameRates(t: Messages, current: number | null = null): { value: number | null; label: string }[] {
+  const rates: number[] = [...VIDEO_RATES];
+  if (current !== null && !rates.includes(current)) rates.push(current);
+  rates.sort((a, b) => b - a);
+  return [{ value: null, label: t.convert.frameRate.source }, ...rates.map((n) => ({ value: n, label: t.convert.frameRate.cap(n) }))];
 }
 
 export function audioChoices(t: Messages): { value: AudioChoice; label: string }[] {

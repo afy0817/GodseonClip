@@ -58,7 +58,7 @@ import { useConvertList } from "./useConvertList";
 import { useEncoderOptions } from "./useEncoderOptions";
 import { useEstimates } from "./useEstimates";
 import { PresetBar } from "../presets/PresetBar";
-import { convertChoiceOf, convertPresetOf, sameConvert } from "../presets/presetView";
+import { convertChoiceOf, convertSupportsPreset, matchingConvert, presetFromConvert } from "../presets/presetView";
 import { usePresets } from "../presets/usePresets";
 import { PanelModeSwitch, TargetCards, usePanelMode } from "../presets/PanelMode";
 import { applyConvertTarget, CONVERT_TARGETS, convertTargetBlock, convertTargetOf } from "../presets/targets";
@@ -89,7 +89,7 @@ export function ConvertScreen({ active, ffmpeg, queue, incoming, onKind, onOpenQ
   const [started, setStarted] = useState<ConvertQueued | null>(null);
   const [startError, setStartError] = useState<Msg | null>(null);
   const encoders = useEncoderOptions(active, ffmpeg.ready ? ffmpeg.path : null);
-  const presets = usePresets("convert");
+  const presets = usePresets();
   const [panelMode, setPanelMode] = usePanelMode("convert");
   const set = (patch: Partial<ConvertChoice>) => setChoice((c) => ({ ...c, ...patch }));
   // How many files a right-click sent without a 대표 프리셋 (the note over the list until closed);
@@ -377,7 +377,17 @@ export function ConvertScreen({ active, ffmpeg, queue, incoming, onKind, onOpenQ
             />
           ) : (
             <>
-          <PresetBar id="cv-preset" presets={presets} current={convertPresetOf(choice)} same={sameConvert} onApply={(p) => setChoice(convertChoiceOf(p))} starrable />
+          <PresetBar
+            id="cv-preset"
+            presets={presets}
+            shown={matchingConvert(presets.list ?? [], choice)}
+            buildPreset={(base) => presetFromConvert(choice, base)}
+            onApply={(p) => {
+              const next = convertChoiceOf(p);
+              if (next) setChoice(next);
+            }}
+            canApply={convertSupportsPreset}
+          />
 
           <div className="ed-group" role="group" aria-label={w.outputCodec}>
             <span className="ed-label">{w.outputCodec}</span>
@@ -492,7 +502,7 @@ export function ConvertScreen({ active, ffmpeg, queue, incoming, onKind, onOpenQ
                     </select>
                   </div>
                 </div>
-                <SpeedGroup t={t} speed={choice.speed} onSpeed={(speed) => set({ speed })} withAudio />
+                <SpeedGroup t={t} speed={choice.speed} onSpeed={(speed) => set({ speed })} withAudio={choice.audio !== "none"} />
                 <div className="ed-group">
                   <label className="ed-label" htmlFor="cv-frame-rate">
                     {w.frameRate}
@@ -503,7 +513,7 @@ export function ConvertScreen({ active, ffmpeg, queue, incoming, onKind, onOpenQ
                     value={choice.frameRate === null ? "" : String(choice.frameRate)}
                     onChange={(e) => set({ frameRate: e.target.value === "" ? null : Number(e.target.value) })}
                   >
-                    {frameRates(t).map((r) => (
+                    {frameRates(t, choice.frameRate).map((r) => (
                       <option key={r.label} value={r.value === null ? "" : String(r.value)}>
                         {r.label}
                       </option>
@@ -528,11 +538,13 @@ export function ConvertScreen({ active, ffmpeg, queue, incoming, onKind, onOpenQ
                     ))}
                   </select>
                   <span className="ed-help">
-                    {speedValue(choice.speed) !== null
-                      ? w.audioSpeed
-                      : choice.container === "webm"
-                        ? w.audioWebm
-                        : w.audioCopy}
+                    {choice.audio === "none"
+                      ? t.exportPanel.audioRemoveNote
+                      : speedValue(choice.speed) !== null
+                        ? w.audioSpeed
+                        : choice.container === "webm"
+                          ? w.audioWebm
+                          : w.audioCopy}
                   </span>
                 </div>
                 <div className="cv-checks">

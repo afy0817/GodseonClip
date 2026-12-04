@@ -70,8 +70,10 @@ struct AppState {
     system_lang: settings::Lang,
     /// Queue items of the small 변환 창 (우클릭 변환): canceled if it closes before they finish.
     quick_items: Mutex<Vec<u64>>,
-    /// Files its "일괄 변환에서 열기" handed to the main window's list, until taken.
+    /// Files handed to the main window's 일괄 변환 list, until taken.
     quick_listed: Mutex<Vec<String>>,
+    /// Single file handed to the main window's editor, until taken.
+    quick_opened: Mutex<Option<String>>,
 }
 
 fn settings_file(app: &AppHandle) -> Option<PathBuf> {
@@ -479,13 +481,15 @@ async fn presets(app: AppHandle) -> Result<presets::PresetList, Msg> {
     .await
 }
 
-/// Changes the presets in the settings file and gives back the list as saved.
+/// Changes the presets in the settings file, notifies all windows, and gives back the list as saved.
 async fn change_presets(app: AppHandle, change: impl FnOnce(&mut settings::Settings) -> Result<(), Msg> + Send + 'static) -> Result<presets::PresetList, Msg> {
     blocking(move || {
         let state = app.state::<AppState>();
         let _one_at_a_time = state.settings_io.lock().unwrap();
         let file = settings_file(&app).ok_or(Msg::NoConfigFolder)?;
-        settings::update(&file, change).map(|s| presets::list(&s))
+        let list = settings::update(&file, change).map(|s| presets::list(&s))?;
+        let _ = app.emit("presets-changed", &list);
+        Ok(list)
     })
     .await?
 }
@@ -517,26 +521,20 @@ async fn set_panel_mode(app: AppHandle, screen: presets::PresetKind, mode: setti
     .await?
 }
 
-/// Saves the editor's 내보내기 choices as `name` (over the preset of that name).
+/// Saves one unified preset as `name` (over the preset of that name).
 #[tauri::command]
-async fn save_export_preset(app: AppHandle, name: String, settings: presets::ExportPreset) -> Result<presets::PresetList, Msg> {
-    change_presets(app, move |s| presets::save_export(s, &name, &settings)).await
-}
-
-/// Saves the 일괄 변환 settings as `name` (over the preset of that name).
-#[tauri::command]
-async fn save_convert_preset(app: AppHandle, name: String, settings: presets::ConvertPreset) -> Result<presets::PresetList, Msg> {
-    change_presets(app, move |s| presets::save_convert(s, &name, &settings)).await
+async fn save_preset(app: AppHandle, name: String, settings: presets::Preset) -> Result<presets::PresetList, Msg> {
+    change_presets(app, move |s| presets::save(s, &name, &settings)).await
 }
 
 #[tauri::command]
-async fn rename_preset(app: AppHandle, kind: presets::PresetKind, from: String, to: String) -> Result<presets::PresetList, Msg> {
-    change_presets(app, move |s| presets::rename(s, kind, &from, &to)).await
+async fn rename_preset(app: AppHandle, from: String, to: String) -> Result<presets::PresetList, Msg> {
+    change_presets(app, move |s| presets::rename(s, &from, &to)).await
 }
 
 #[tauri::command]
-async fn delete_preset(app: AppHandle, kind: presets::PresetKind, name: String) -> Result<presets::PresetList, Msg> {
-    change_presets(app, move |s| presets::delete(s, kind, &name)).await
+async fn delete_preset(app: AppHandle, name: String) -> Result<presets::PresetList, Msg> {
+    change_presets(app, move |s| presets::delete(s, &name)).await
 }
 
 /// 업데이트 확인 (설정 화면 · 켤 때): this app's version, whether to check at start, the skipped
@@ -613,17 +611,43 @@ fn show_main(app: &AppHandle) {
     show_window(app, MAIN_WINDOW);
 }
 
-/// Files sent from Explorer · Finder (a start's `--convert`, the Finder service): kept until the
-/// small 변환 창 takes them; it opens (or comes to the front) and is told (`quick-convert`). The main
-/// window is left as it is.
-fn receive_files(app: &AppHandle, paths: Vec<String>) {
+/// Files sent from Explorer · Finder · Linux (right-click convert, Open With, Dock drop): kept
+/// until the small window takes them; it opens (or comes to the front) and is told (`quick-convert`).
+fn receive_files(app: &AppHandle, mode: quick::QuickMode, paths: Vec<String>) {
     if paths.is_empty() {
         return;
     }
-    app.state::<quick::Inbox>().push(paths);
+    app.state::<quick::Inbox>().push(mode, paths);
     gate(app).files_came();
     let _ = app.emit("quick-convert", ());
     open_quick_window(app);
+}
+
+/// Opens `paths` directly in the main window: a single file goes into the editor, multiple files
+/// or a folder go into the 일괄 변환 list.
+fn open_in_main(app: &AppHandle, paths: Vec<String>) {
+    if paths.is_empty() {
+        show_main(app);
+        return;
+    }
+    let state = app.state::<AppState>();
+    if quick::can_open_in_editor(&paths) {
+        *state.quick_opened.lock().unwrap() = Some(paths[0].clone());
+        show_main(app);
+        let _ = app.emit("quick-open", ());
+    } else {
+        state.quick_listed.lock().unwrap().extend(paths);
+        show_main(app);
+        let _ = app.emit("quick-list", ());
+    }
+}
+
+fn receive_launch(app: &AppHandle, req: quick::LaunchRequest) {
+    match req.mode {
+        quick::LaunchMode::Convert => receive_files(app, quick::QuickMode::Convert, req.paths),
+        quick::LaunchMode::Choose => receive_files(app, quick::QuickMode::Choose, req.paths),
+        quick::LaunchMode::Open => open_in_main(app, req.paths),
+    }
 }
 
 /// The small 변환 창: brought to the front, or made — off the event loop's thread, since a callback
@@ -637,8 +661,8 @@ fn open_quick_window(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         let made = tauri::WebviewWindowBuilder::new(&app, QUICK_WINDOW, tauri::WebviewUrl::App("index.html".into()))
             .title(app.package_info().name.clone())
-            .inner_size(460.0, 340.0)
-            .min_inner_size(380.0, 240.0)
+            .inner_size(460.0, 360.0)
+            .min_inner_size(380.0, 260.0)
             .center()
             .focused(true)
             .build();
@@ -691,8 +715,24 @@ fn quick_open_main(app: AppHandle) {
     close_quick_window(app);
 }
 
-/// "일괄 변환에서 열기" in the small 변환 창 (no 대표 프리셋): the files wait for the main window's
-/// 일괄 변환 list (`take_quick_list`, told by `quick-list`), the main window shows, the small one closes.
+/// "편집기에서 열기" in the small window: hands the file to the main window's editor, shows the
+/// main window and closes the small one.
+#[tauri::command]
+fn quick_to_editor(app: AppHandle, path: String) {
+    *app.state::<AppState>().quick_opened.lock().unwrap() = Some(path);
+    show_main(&app);
+    let _ = app.emit("quick-open", ());
+    close_quick_window(app);
+}
+
+/// The single file handed to the editor since the last call.
+#[tauri::command]
+fn take_quick_open(state: State<'_, AppState>) -> Option<String> {
+    state.quick_opened.lock().unwrap().take()
+}
+
+/// "일괄 변환에서 열기" in the small window: hands the files to the main window's 일괄 변환 list,
+/// shows the main window and closes the small one.
 #[tauri::command]
 fn quick_to_convert_list(app: AppHandle, paths: Vec<String>) {
     app.state::<AppState>().quick_listed.lock().unwrap().extend(paths);
@@ -707,49 +747,96 @@ fn take_quick_list(state: State<'_, AppState>) -> Vec<String> {
     std::mem::take(&mut *state.quick_listed.lock().unwrap())
 }
 
-/// The files sent from Explorer · Finder since the last call, done with: queued with the 대표
-/// 프리셋, or (none set) given back ([`quick::QuickConvert::Listed`]). None: nothing came. The small
-/// 변환 창 calls it when it opens and on each `quick-convert`; an app started for the files finds
-/// FFmpeg here first (the main window's search may not have run yet).
-#[tauri::command]
-async fn take_quick_converts(app: AppHandle) -> Result<Option<quick::QuickConvert>, Msg> {
-    let found = current_ffmpeg(&app.state::<AppState>());
-    let ff = match found {
-        Ok(ff) => ff,
+async fn ensure_ffmpeg(app: &AppHandle) -> Result<ffmpeg::FfmpegInfo, Msg> {
+    match current_ffmpeg(&app.state::<AppState>()) {
+        Ok(ff) => Ok(ff),
         Err(_) => run_ffmpeg_request(app.clone(), settings::FfmpegRequest::UseSaved)
             .await?
             .info
             .filter(|i| i.meets_minimum)
-            .ok_or(Msg::FfmpegNotReady)?,
+            .ok_or(Msg::FfmpegNotReady),
+    }
+}
+
+fn run_quick_preset(app: &AppHandle, ff: &ffmpeg::FfmpegInfo, preset: &presets::Named<presets::Preset>, batch: quick::Batch) -> quick::QuickConvert {
+    let state = app.state::<AppState>();
+    let media = |path: &str| {
+        if let Some(info) = state.media.lock().unwrap().get(path).cloned() {
+            return Ok(info);
+        }
+        let info = probe_for_list(ff, path)?;
+        state.media.lock().unwrap().insert(path.to_string(), info.clone());
+        Ok(info)
     };
-    blocking(move || {
-        let batch = app.state::<quick::Inbox>().take()?;
-        let state = app.state::<AppState>();
-        let preset = {
+    let estimated = |path: &str, p: &convert::Prepared| estimate::key_for(path, p).and_then(|k| state.estimates.bytes(path, &k));
+    let report = || encoder_report(app, ff, false);
+    let done = quick::queue_batch(&state.queue, ff, report, preset, batch, media, estimated, TaskInfo::Convert, TaskInfo::Export);
+    if let quick::QuickConvert::Queued { queued, .. } = &done {
+        state.quick_items.lock().unwrap().extend(queued.iter().map(|q| q.id));
+    }
+    done
+}
+
+/// Takes the next waiting batch sent from Explorer · Finder · Linux:
+/// - `Choose` (Open With / Dock drop): returns [`quick::QuickConvert::Choose`] right away so the
+///   user can pick either 편집기에서 열기 or 즉시 변환.
+/// - `Convert` (right-click "GodseonClip으로 변환"): queues immediately with the 대표 프리셋 (★),
+///   or returns `Choose { reason: NoPreset }` when none is starred.
+#[tauri::command]
+async fn take_quick_converts(app: AppHandle) -> Result<Option<quick::QuickConvert>, Msg> {
+    let Some(batch) = app.state::<quick::Inbox>().take() else {
+        return Ok(None);
+    };
+    if batch.mode == quick::QuickMode::Choose {
+        let can_edit = quick::can_open_in_editor(&batch.paths);
+        return Ok(Some(quick::QuickConvert::Choose {
+            reason: quick::ChooseReason::Open,
+            at_launch: batch.at_launch,
+            paths: batch.paths,
+            can_edit,
+        }));
+    }
+    let preset = {
+        let app = app.clone();
+        blocking(move || {
+            let state = app.state::<AppState>();
             let _one_at_a_time = state.settings_io.lock().unwrap();
             settings_file(&app).and_then(|f| presets::quick_convert(&settings::load(&f).settings))
-        };
-        let Some(preset) = preset else {
-            return Some(quick::QuickConvert::Listed { at_launch: batch.at_launch, paths: batch.paths });
-        };
-        let media = |path: &str| {
-            if let Some(info) = state.media.lock().unwrap().get(path).cloned() {
-                return Ok(info);
-            }
-            let info = probe_for_list(&ff, path)?;
-            state.media.lock().unwrap().insert(path.to_string(), info.clone());
-            Ok(info)
-        };
-        let estimated = |path: &str, p: &convert::Prepared| estimate::key_for(path, p).and_then(|k| state.estimates.bytes(path, &k));
-        let report = || encoder_report(&app, &ff, false);
-        let done = quick::queue_batch(&state.queue, &ff, report, &preset, batch, media, estimated, TaskInfo::Convert);
-        // Canceled when the small window closes before they finish.
-        if let quick::QuickConvert::Queued { queued, .. } = &done {
-            state.quick_items.lock().unwrap().extend(queued.iter().map(|q| q.id));
-        }
-        Some(done)
-    })
-    .await
+        })
+        .await?
+    };
+    let Some(preset) = preset else {
+        let can_edit = quick::can_open_in_editor(&batch.paths);
+        return Ok(Some(quick::QuickConvert::Choose {
+            reason: quick::ChooseReason::NoPreset,
+            at_launch: batch.at_launch,
+            paths: batch.paths,
+            can_edit,
+        }));
+    };
+    let ff = ensure_ffmpeg(&app).await?;
+    let done = blocking(move || run_quick_preset(&app, &ff, &preset, batch)).await?;
+    Ok(Some(done))
+}
+
+/// Runs immediate conversion from the small window's choice view using `preset`.
+#[tauri::command]
+async fn start_quick_convert(app: AppHandle, paths: Vec<String>, preset: String) -> Result<quick::QuickConvert, Msg> {
+    let named = {
+        let app = app.clone();
+        let name = preset.clone();
+        blocking(move || {
+            let state = app.state::<AppState>();
+            let _one_at_a_time = state.settings_io.lock().unwrap();
+            settings_file(&app)
+                .and_then(|f| presets::find(&settings::load(&f).settings, &name))
+                .ok_or(Msg::PresetNotFound { name })
+        })
+        .await??
+    };
+    let ff = ensure_ffmpeg(&app).await?;
+    let batch = quick::Batch { mode: quick::QuickMode::Convert, paths, at_launch: false };
+    blocking(move || run_quick_preset(&app, &ff, &named, batch)).await
 }
 
 #[tauri::command]
@@ -1008,21 +1095,33 @@ fn shutdown(app: &AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // 우클릭 → GodseonClip으로 변환 on a closed app: the files are in its own command line, and only
-    // the small 변환 창 shows.
+    // External files passed on the command line (Windows / Linux Open With or right-click).
     let inbox = quick::Inbox::default();
     let mut main_gate = quick::MainGate::default();
-    if inbox.push(quick::paths_from_args(std::env::args_os(), &std::env::current_dir().unwrap_or_default())) {
-        main_gate.files_came();
+    let mut initial_open: Vec<String> = Vec::new();
+    if let Some(req) = quick::launch_from_args(std::env::args_os(), &std::env::current_dir().unwrap_or_default()) {
+        match req.mode {
+            quick::LaunchMode::Convert => {
+                if inbox.push(quick::QuickMode::Convert, req.paths) {
+                    main_gate.files_came();
+                }
+            }
+            quick::LaunchMode::Choose => {
+                if inbox.push(quick::QuickMode::Choose, req.paths) {
+                    main_gate.files_came();
+                }
+            }
+            quick::LaunchMode::Open => {
+                initial_open = req.paths;
+            }
+        }
     }
     let app = tauri::Builder::default()
         // First, so a second start hands its arguments over and quits before anything else starts.
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
-            let paths = quick::paths_from_args(&args, Path::new(&cwd));
-            if paths.is_empty() {
-                show_main(app);
-            } else {
-                receive_files(app, paths);
+            match quick::launch_from_args(&args, Path::new(&cwd)) {
+                Some(req) => receive_launch(app, req),
+                None => show_main(app),
             }
         }))
         .plugin(tauri_plugin_opener::init())
@@ -1030,7 +1129,7 @@ pub fn run() {
         // Before the plugins start: files a second start hands over while this one sets up are kept.
         .manage(inbox)
         .manage(Mutex::new(main_gate))
-        .setup(|app| {
+        .setup(move |app| {
             let handle = app.handle().clone();
             let saved = settings_file(&handle).map(|f| settings::load(&f).settings).unwrap_or_default();
             let concurrency = saved.queue_concurrency.unwrap_or(1);
@@ -1048,6 +1147,13 @@ pub fn run() {
             estimate::clean(&estimate_dir);
             let events = handle.clone();
             let estimates = estimate::Estimator::new(jobs.clone(), estimate_dir.clone(), move |e| emit_estimate_event(&events, e));
+            let (quick_opened, quick_listed) = if initial_open.is_empty() {
+                (None, Vec::new())
+            } else if quick::can_open_in_editor(&initial_open) {
+                (Some(initial_open[0].clone()), Vec::new())
+            } else {
+                (None, initial_open)
+            };
             app.manage(AppState {
                 ffmpeg: Mutex::default(),
                 probes: Mutex::default(),
@@ -1063,7 +1169,8 @@ pub fn run() {
                 lang: Mutex::new(lang),
                 system_lang,
                 quick_items: Mutex::default(),
-                quick_listed: Mutex::default(),
+                quick_listed: Mutex::new(quick_listed),
+                quick_opened: Mutex::new(quick_opened),
             });
             if cfg!(target_os = "macos") {
                 install_quit_menu(&handle)?;
@@ -1071,7 +1178,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             {
                 let app = handle.clone();
-                services::install(move |paths| receive_files(&app, paths));
+                services::install(move |paths| receive_files(&app, quick::QuickMode::Convert, paths));
             }
             if handle.state::<quick::Inbox>().has_waiting() {
                 open_quick_window(&handle);
@@ -1126,20 +1233,22 @@ pub fn run() {
             estimate_sizes,
             estimate_export,
             presets,
-            save_export_preset,
-            save_convert_preset,
+            save_preset,
             rename_preset,
             delete_preset,
             panel_modes,
             set_panel_mode,
             set_quick_preset,
             take_quick_converts,
+            start_quick_convert,
             update_settings,
             set_update_check,
             skip_update,
             main_ui_ready,
             close_quick_window,
             quick_open_main,
+            quick_to_editor,
+            take_quick_open,
             quick_to_convert_list,
             take_quick_list,
             queue_snapshot,
@@ -1157,18 +1266,29 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
-    app.run(|app, event| {
+    app.run(|app, event| match event {
         // Every way out ends here, the Dock's Quit and logging out included.
-        if let RunEvent::Exit = event {
-            shutdown(app);
+        RunEvent::Exit => shutdown(app),
+        // macOS "다음으로 열기" (Finder Open With) and Dock file drops arrive as Opened URLs.
+        #[cfg(target_os = "macos")]
+        RunEvent::Opened { urls } => {
+            let paths: Vec<String> = urls
+                .into_iter()
+                .filter_map(|u| u.to_file_path().ok())
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect();
+            if !paths.is_empty() {
+                receive_files(app, quick::QuickMode::Choose, paths);
+            }
         }
         // The Dock icon of an app started for the small 변환 창 opens the main window.
         #[cfg(target_os = "macos")]
-        if let RunEvent::Reopen { .. } = event {
+        RunEvent::Reopen { .. } => {
             if !app.get_webview_window(MAIN_WINDOW).is_some_and(|w| w.is_visible().unwrap_or(false)) {
                 show_main(app);
             }
         }
+        _ => {}
     });
 }
 
