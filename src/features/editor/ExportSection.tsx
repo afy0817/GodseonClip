@@ -25,7 +25,7 @@ import { scaledDuration, speedValue } from "./speed";
 import { formatTime } from "../../lib/time";
 import type { ExportEncodersState } from "./useExportEncoders";
 import { PresetBar } from "../presets/PresetBar";
-import { exportChoiceOf, exportPresetOf, sameExport } from "../presets/presetView";
+import { exportChoiceOf, matchingExport, presetFromExport } from "../presets/presetView";
 import { usePresets } from "../presets/usePresets";
 import { PanelModeSwitch, TargetCards } from "../presets/PanelMode";
 import { applyExportTarget, EXPORT_TARGETS, type ExportCardContext, exportTargetBlock, exportTargetOf } from "../presets/targets";
@@ -75,7 +75,7 @@ export function ExportSection(props: ExportProps) {
   const { info, choice, onChoice, editor, encoders } = props;
   const t = useT();
   const w = t.exportPanel;
-  const presets = usePresets("export");
+  const presets = usePresets();
   const v = info?.video ?? null;
   const cut = editor === "cut";
   const precise = choice.mode === "precise";
@@ -125,7 +125,13 @@ export function ExportSection(props: ExportProps) {
         />
       ) : (
         <>
-          <PresetBar id="ed-export-preset" presets={presets} current={exportPresetOf(choice)} same={sameExport} onApply={(p) => onChoice(exportChoiceOf(p))} />
+          <PresetBar
+            id="ed-export-preset"
+            presets={presets}
+            shown={matchingExport(presets.list ?? [], choice)}
+            buildPreset={(base) => presetFromExport(choice, base)}
+            onApply={(p) => onChoice(exportChoiceOf(p))}
+          />
 
           <div className="ed-group" role="group" aria-label={w.mode}>
             <span className="ed-label">{w.mode}</span>

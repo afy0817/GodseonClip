@@ -73,8 +73,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [CustomMessages]
 english.WebView2Failed=GodseonClip needs the Microsoft Edge WebView2 Runtime, but it could not be installed automatically. Install it from https://developer.microsoft.com/microsoft-edge/webview2/ and start GodseonClip again.
 english.ConvertWith=Convert with GodseonClip
+english.OpenWith=Open in GodseonClip
 #ifexist AddBackslash(CompilerPath) + "Languages\Korean.isl"
 korean.ConvertWith=GodseonClip으로 변환
+korean.OpenWith=GodseonClip에서 열기
 korean.WebView2Failed=GodseonClip을 실행하려면 Microsoft Edge WebView2 런타임이 필요한데 자동으로 설치하지 못했습니다. https://developer.microsoft.com/microsoft-edge/webview2/ 에서 설치한 뒤 GodseonClip을 다시 실행하세요.
 #endif
 
@@ -86,145 +88,332 @@ Source: "..\..\build\windows\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversio
 Name: "{userprograms}\GodseonClip"; Filename: "{app}\GodseonClip.exe"
 
 [Registry]
-; 우클릭 → GodseonClip으로 변환 (맨 위 설명). 확장자마다 여섯 줄: 확장자 · shell 키는 비었을 때만 지우고, 동사 키는 통째로 지운다
+; 우클릭 → GodseonClip으로 변환 / GodseonClip에서 열기 + 연결 프로그램(다음으로 열기). 모두 HKCU, 제거할 때 지운다
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "GodseonClip"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" ""%1"""
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mp4"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mp4\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mp4\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mp4\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mp4\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mp4\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mp4\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mp4\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mp4\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mp4\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".mp4"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.mp4"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mp4\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mp4\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m4v"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m4v\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m4v\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m4v\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m4v\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m4v\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m4v\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m4v\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m4v\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m4v\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".m4v"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.m4v"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.m4v\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.m4v\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mov"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mov\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mov\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mov\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mov\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mov\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mov\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mov\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mov\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mov\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".mov"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.mov"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mov\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mov\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mkv"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mkv\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mkv\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mkv\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mkv\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mkv\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mkv\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mkv\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mkv\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mkv\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".mkv"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.mkv"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mkv\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mkv\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.webm"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.webm\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.webm\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.webm\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.webm\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.webm\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.webm\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.webm\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.webm\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.webm\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".webm"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.webm"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.webm\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.webm\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.avi"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.avi\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.avi\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.avi\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.avi\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.avi\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.avi\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.avi\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.avi\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.avi\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".avi"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.avi"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.avi\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.avi\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.wmv"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.wmv\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.wmv\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.wmv\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.wmv\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.wmv\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.wmv\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.wmv\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.wmv\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.wmv\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".wmv"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.wmv"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.wmv\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.wmv\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.asf"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.asf\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.asf\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.asf\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.asf\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.asf\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.asf\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.asf\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.asf\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.asf\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".asf"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.asf"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.asf\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.asf\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.flv"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.flv\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.flv\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.flv\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.flv\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.flv\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.flv\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.flv\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.flv\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.flv\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".flv"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.flv"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.flv\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.flv\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.f4v"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.f4v\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.f4v\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.f4v\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.f4v\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.f4v\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.f4v\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.f4v\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.f4v\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.f4v\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".f4v"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.f4v"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.f4v\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.f4v\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ts"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ts\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ts\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ts\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ts\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ts\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ts\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ts\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ts\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ts\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".ts"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.ts"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.ts\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.ts\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m2ts"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m2ts\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m2ts\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m2ts\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m2ts\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m2ts\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m2ts\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m2ts\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m2ts\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m2ts\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".m2ts"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.m2ts"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.m2ts\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.m2ts\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mts"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mts\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mts\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mts\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mts\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mts\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mts\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mts\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mts\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mts\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".mts"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.mts"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mts\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mts\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m2t"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m2t\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m2t\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m2t\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m2t\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m2t\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m2t\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m2t\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m2t\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m2t\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".m2t"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.m2t"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.m2t\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.m2t\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mpg"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mpg\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mpg\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mpg\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mpg\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mpg\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mpg\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mpg\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mpg\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mpg\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".mpg"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.mpg"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mpg\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mpg\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mpeg"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mpeg\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mpeg\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mpeg\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mpeg\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mpeg\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mpeg\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mpeg\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mpeg\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mpeg\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".mpeg"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.mpeg"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mpeg\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mpeg\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.vob"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.vob\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.vob\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.vob\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.vob\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.vob\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.vob\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.vob\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.vob\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.vob\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".vob"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.vob"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.vob\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.vob\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3gp"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3gp\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3gp\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3gp\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3gp\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3gp\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3gp\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3gp\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3gp\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3gp\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".3gp"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.3gp"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.3gp\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.3gp\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3g2"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3g2\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3g2\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3g2\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3g2\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3g2\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3g2\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3g2\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3g2\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3g2\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".3g2"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.3g2"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.3g2\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.3g2\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ogv"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ogv\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ogv\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ogv\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ogv\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ogv\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ogv\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ogv\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ogv\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ogv\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".ogv"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.ogv"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.ogv\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.ogv\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mxf"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mxf\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mxf\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mxf\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mxf\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mxf\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mxf\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mxf\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mxf\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mxf\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".mxf"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.mxf"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mxf\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mxf\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.dv"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.dv\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.dv\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.dv\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.dv\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.dv\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.dv\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.dv\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.dv\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.dv\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".dv"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.dv"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.dv\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.dv\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.divx"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.divx\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.divx\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.divx\shell\GodseonClip.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.divx\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.divx\shell\GodseonClip.Convert\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --convert ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.divx\shell\GodseonClip.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:OpenWith}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.divx\shell\GodseonClip.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\GodseonClip.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.divx\shell\GodseonClip.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.divx\shell\GodseonClip.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".divx"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.divx"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.divx\OpenWithList"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.divx\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 
 [Run]
 Filename: "{app}\GodseonClip.exe"; Description: "{cm:LaunchProgram,GodseonClip}"; Flags: nowait postinstall skipifsilent

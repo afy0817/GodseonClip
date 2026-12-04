@@ -1,37 +1,36 @@
-// 설정 프리셋 at the top of the editor's 내보내기 tab and of the 일괄 변환 settings: pick a saved
-// set (it replaces the choices at once), save the choices on screen under a name (over one of
-// that name), rename or delete the one on screen. Saved by Rust in settings.json (presets.rs).
-// On the 일괄 변환 screen (`starrable`) a ★ makes the preset on screen the 대표 프리셋: what
-// 우클릭 → GodseonClip으로 변환 in Explorer · Finder converts with (quick.rs).
+// Shared 설정 프리셋 bar at the top of the editor's 내보내기 tab and the 일괄 변환 settings:
+// pick a saved preset, star (★) any preset as the 대표 프리셋 for 우클릭 / 다음으로 열기 instant
+// conversion, save (or overwrite), rename, or delete. Saved by Rust in settings.json (presets.rs).
 
 import { useState } from "react";
 import { useT } from "../../lib/i18n/I18n";
 import { say } from "../../lib/i18n/text";
-import { checkName, cleanName, matching, optionLabel, quickNote, starButton } from "./presetView";
+import type { Preset } from "../../lib/ipc";
+import { checkName, cleanName, optionLabel, quickNote, starButton } from "./presetView";
 import type { Presets } from "./usePresets";
 import "./presets.css";
 
 type Editing = { mode: "save"; name: string } | { mode: "rename"; from: string; name: string } | { mode: "delete"; name: string } | null;
 
-interface Props<T> {
+interface Props {
   /** The select's id (its label points at it). */
   id: string;
-  presets: Presets<T>;
-  /** The choices on screen, as a preset. */
-  current: T;
-  same: (a: T, b: T) => boolean;
-  onApply: (settings: T) => void;
-  /** Shows the ★ (대표 프리셋) — the 일괄 변환 presets. */
-  starrable?: boolean;
+  presets: Presets;
+  /** The saved preset matching the choices currently on screen; null: 직접 설정. */
+  shown: string | null;
+  /** Builds the Preset to save under `targetName` (receives existing preset when overwriting). */
+  buildPreset: (existing: Preset | null) => Preset;
+  onApply: (settings: Preset) => void;
+  /** Optional filter: presets returning false are shown disabled as editor-only (on 일괄 변환). */
+  canApply?: (settings: Preset) => boolean;
 }
 
-export function PresetBar<T>({ id, presets, current, same, onApply, starrable = false }: Props<T>) {
+export function PresetBar({ id, presets, shown, buildPreset, onApply, canApply }: Props) {
   const t = useT();
   const w = t.presets;
   const list = presets.list ?? [];
-  const shown = matching(list, current, same);
   const star = starButton(shown, presets.quick);
-  const note = starrable && presets.list !== null ? quickNote(t, list.length, presets.quick) : null;
+  const note = presets.list !== null ? quickNote(t, list.length, presets.quick) : null;
   const [editing, setEditing] = useState<Editing>(null);
   const start = (e: Editing) => {
     presets.clearError();
@@ -44,8 +43,12 @@ export function PresetBar<T>({ id, presets, current, same, onApply, starrable = 
   const submit = async () => {
     if (!editing || !check || check.problem) return;
     const name = cleanName(typed);
-    if (editing.mode === "save") done(await presets.save(name, current));
-    else if (editing.mode === "rename") done(await presets.rename(editing.from, name));
+    if (editing.mode === "save") {
+      const existing = list.find((p) => p.name === name)?.settings ?? null;
+      done(await presets.save(name, buildPreset(existing)));
+    } else if (editing.mode === "rename") {
+      done(await presets.rename(editing.from, name));
+    }
   };
 
   return (
@@ -61,35 +64,36 @@ export function PresetBar<T>({ id, presets, current, same, onApply, starrable = 
           disabled={list.length === 0 || presets.busy}
           onChange={(e) => {
             const p = list.find((x) => x.name === e.target.value);
-            if (p) {
+            if (p && (!canApply || canApply(p.settings))) {
               setEditing(null);
               onApply(p.settings);
             }
           }}
         >
           {shown === null && <option value="">{list.length === 0 ? w.none : w.custom}</option>}
-          {list.map((p) => (
-            <option key={p.name} value={p.name}>
-              {starrable ? optionLabel(t, p.name, presets.quick) : p.name}
-            </option>
-          ))}
+          {list.map((p) => {
+            const editorOnly = canApply ? !canApply(p.settings) : false;
+            return (
+              <option key={p.name} value={p.name} disabled={editorOnly}>
+                {optionLabel(t, p.name, presets.quick, editorOnly)}
+              </option>
+            );
+          })}
         </select>
-        {starrable && (
-          <button
-            type="button"
-            className={`ed-btn pr-star${star.pressed ? " on" : ""}`}
-            aria-pressed={star.pressed}
-            aria-label={star.pressed ? t.quick.unstar : t.quick.star}
-            title={star.pressed ? t.quick.unstar : t.quick.star}
-            disabled={star.disabled || presets.busy}
-            onClick={() => {
-              presets.clearError();
-              void presets.setQuick(star.next);
-            }}
-          >
-            {star.pressed ? "★" : "☆"}
-          </button>
-        )}
+        <button
+          type="button"
+          className={`ed-btn pr-star${star.pressed ? " on" : ""}`}
+          aria-pressed={star.pressed}
+          aria-label={star.pressed ? t.quick.unstar : t.quick.star}
+          title={star.pressed ? t.quick.unstar : t.quick.star}
+          disabled={star.disabled || presets.busy}
+          onClick={() => {
+            presets.clearError();
+            void presets.setQuick(star.next);
+          }}
+        >
+          {star.pressed ? "★" : "☆"}
+        </button>
         <button
           type="button"
           className="ed-btn"
@@ -124,7 +128,6 @@ export function PresetBar<T>({ id, presets, current, same, onApply, starrable = 
         >
           <input
             className="ed-input pr-input"
-            // The bar was opened to type a name.
             autoFocus
             value={editing.name}
             maxLength={MAX_TYPED}

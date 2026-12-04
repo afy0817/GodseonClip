@@ -230,18 +230,20 @@ The settings button at the right end of the header.
 
 Pick System · 한국어 · English under **언어 · Language** at the top of the settings screen. It changes at once without a restart — even error messages already on screen switch language. The default follows the OS language (English unless Korean comes first).
 
-### 12. Right-click convert
+### 12. Right-click & Open With
 
-Convert straight from Explorer or the Finder without opening the app (Windows · macOS).
+Open videos straight in the editor or convert them immediately from Finder, Explorer, or Ubuntu Files (macOS · Windows · Ubuntu).
 
-1. First save the settings you want as a **Preset** in **Batch convert › Advanced**, and click the **★** next to it to make it the starred preset.
-2. Right-click video files (several work too) → **Convert with GodseonClip**.
-   - Windows: the installer adds the entry (on Windows 11 it's under **Show more options**; the portable zip has none). Uninstalling removes it.
-   - macOS: near the bottom of the right-click menu (under **Services** if there are other services). It shows up once the app has been opened.
-3. Only a small window opens and converts right away — progress per file, then each result's name · size and **Show in Folder**. Files already in the output codec are skipped as the preset says, and results are saved as in Batch convert (originals stay as they are).
-4. **OK** closes it. If the app wasn't running, it quits too; if it was, your window stays as it was. **Cancel** or closing the window while converting cancels what is left.
+1. Save your settings as a **Preset** in either **Editor › Export › Advanced** or **Batch convert › Advanced** (both screens share the same preset list), and click **★** to make it the starred preset.
+2. **Open With → GodseonClip** (or drop files onto the Dock icon on macOS):
+   - Opens a small window where you can either **Open in Editor** (**Open in Batch convert** for multiple files) or **Convert now** with any saved preset (defaulting to ★).
+3. **Right-click → Convert with GodseonClip** (converts immediately with the ★ preset without asking):
+   - macOS: near the bottom of the right-click menu (under **Services** if there are other services). Shows up once the app has been opened.
+   - Windows: the installer registers **Convert with GodseonClip**, **Open in GodseonClip**, and **Open With** (on Windows 11 under **Show more options**; the portable zip has none). Uninstalling removes them.
+   - Ubuntu: the `.deb` package registers both **GodseonClip** and **Convert with GodseonClip** under **Open With** (CLI `--convert` / `--open` also work).
+4. During conversion, the small window shows per-file progress, result name · size, and **Show in Folder**. **OK** closes it (and quits the app if it was launched only for this). **Cancel** or closing the window cancels remaining work.
 
-Without a starred preset the small window says so, and **Open in Batch convert** puts the files on the Batch convert list.
+Without a starred preset, the small window lets you pick any saved preset to convert now, or hand the files to **Open in Editor** / **Open in Batch convert**.
 
 ## Keyboard shortcuts
 

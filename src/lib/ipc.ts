@@ -477,8 +477,8 @@ export interface ExportTask {
 export type Container = "mp4" | "mkv" | "mov" | "webm";
 /** command::Resolution — keep, or bring the short side down to 1080 / 720 (never up). */
 export type Resolution = "source" | "p1080" | "p720";
-/** command::AudioChoice — "가능하면 복사, 아니면 AAC 192k" · "항상 AAC 192k" · "항상 AAC 128k". */
-export type AudioChoice = "copyOrAac" | "aac192" | "aac128";
+/** command::AudioChoice — "가능하면 복사, 아니면 AAC 192k" · "항상 AAC 192k" · "항상 AAC 128k" · "소리 제거". */
+export type AudioChoice = "copyOrAac" | "aac192" | "aac128" | "none";
 /** command::AudioOut — what a conversion does with the audio tracks (kbit/s per track). */
 export type AudioOut = { kind: "none" } | { kind: "copy" } | { kind: "aac"; bitrate: number } | { kind: "opus"; bitrate: number };
 
@@ -549,15 +549,18 @@ export interface ConvertQueued {
   refused: { path: string; error: Msg }[];
 }
 
+/** quick::ChooseReason — why the small window asks the user to choose. */
+export type ChooseReason = "open" | "noPreset";
+
 /**
- * quick::QuickConvert — what became of files sent from Explorer · Finder (우클릭 → GodseonClip으로
- * 변환). atLaunch: the app was started for them.
+ * quick::QuickConvert — what became of files sent from Explorer · Finder · Linux file managers.
+ * atLaunch: the app was started for them.
  */
 export type QuickConvert =
-  /** Converted with the 대표 프리셋 `preset` (as 변환 시작 does). notices: what the folder scan said. */
+  /** Queued for immediate conversion with `preset`. notices: what the folder scan said. */
   | ({ kind: "queued"; preset: string; atLaunch: boolean; notices: Msg[] } & ConvertQueued)
-  /** No 대표 프리셋: these go on the 일괄 변환 list. */
-  | { kind: "listed"; atLaunch: boolean; paths: string[] };
+  /** Waiting for the user to choose: open in editor / 일괄 변환, or convert now with a preset. */
+  | { kind: "choose"; reason: ChooseReason; atLaunch: boolean; paths: string[]; canEdit: boolean };
 
 /** estimate::EstimateState — one file's 예상 크기 with the settings asked for. */
 export type EstimateState =
@@ -725,34 +728,23 @@ export interface PanelModes {
   convert: PanelMode;
 }
 
-/** presets::PresetKind — the editor's 내보내기 tab · the 일괄 변환 screen. */
+/** presets::PresetKind — screen key for per-screen panel modes. */
 export type PresetKind = "export" | "convert";
 
-/** presets::ExportPreset — the editor's 내보내기 choices (exportOptions.ts ExportChoice). */
-export interface ExportPreset {
+/** presets::Preset — one unified preset shared by editor export, 일괄 변환 and quick convert. */
+export interface Preset {
   mode: ExportMode;
   codec: OutputCodec;
   quality: Quality;
+  videoShort: number | null;
   frameRate: number | null;
+  speed: number | null;
+  tenBit: boolean;
+  audio: AudioChoice;
   gifRate: number | null;
   gifShort: number | null;
-  removeAudio: boolean;
-  videoShort: number | null;
-  tenBit: boolean;
-  speed: number | null;
-}
-
-/** presets::ConvertPreset — the 일괄 변환 settings as the screen holds them (convertView.ts ConvertChoice). */
-export interface ConvertPreset {
-  codec: ConvertCodec;
   encoder: string | null;
-  quality: Quality;
-  container: Container;
-  resolution: Resolution;
-  frameRate: number | null;
-  speed: number | null;
-  audio: AudioChoice;
-  tenBit: boolean;
+  container: Container | null;
   skipSame: boolean;
   outputDir: string | null;
   suffix: string | null;
@@ -764,11 +756,10 @@ export interface Named<T> {
   settings: T;
 }
 
-/** presets::PresetList — per kind, in the order saved. */
+/** presets::PresetList — shared presets in the order saved, plus the ★ 대표 프리셋. */
 export interface PresetList {
-  export: Named<ExportPreset>[];
-  convert: Named<ConvertPreset>[];
-  /** The 대표 프리셋 (★): one of `convert`, what 우클릭 → GodseonClip으로 변환 uses; null: none. */
+  presets: Named<Preset>[];
+  /** The 대표 프리셋 (★): one of `presets`, used for immediate conversion; null: none. */
   quickConvert: string | null;
 }
 
@@ -814,21 +805,21 @@ export const api = {
    * entry), the rest as estimate-changed events. null stops the editor's test.
    */
   estimateExport: (req: ExportRequest | null) => invoke<EstimateSnapshot>("estimate_export", { req }),
-  /** 설정 프리셋 of both kinds, as saved. */
+  /** Shared 설정 프리셋 list, as saved. */
   presets: () => invoke<PresetList>("presets"),
   /** Saves over the preset of that name, else after the others; the list as saved. */
-  saveExportPreset: (name: string, settings: ExportPreset) => invoke<PresetList>("save_export_preset", { name, settings }),
-  saveConvertPreset: (name: string, settings: ConvertPreset) => invoke<PresetList>("save_convert_preset", { name, settings }),
-  renamePreset: (kind: PresetKind, from: string, to: string) => invoke<PresetList>("rename_preset", { kind, from, to }),
-  deletePreset: (kind: PresetKind, name: string) => invoke<PresetList>("delete_preset", { kind, name }),
-  /** Makes the 일괄 변환 preset `name` the 대표 프리셋 (★); null: none. */
+  savePreset: (name: string, settings: Preset) => invoke<PresetList>("save_preset", { name, settings }),
+  renamePreset: (from: string, to: string) => invoke<PresetList>("rename_preset", { from, to }),
+  deletePreset: (name: string) => invoke<PresetList>("delete_preset", { name }),
+  /** Makes preset `name` the 대표 프리셋 (★); null: none. */
   setQuickPreset: (name: string | null) => invoke<PresetList>("set_quick_preset", { name }),
   /**
-   * The small 변환 창: files sent from Explorer · Finder since the last call, done with — queued with
-   * the 대표 프리셋, or given back (no 대표). null: none came. Finds FFmpeg first when the app was
-   * started for them. Called when the window opens and on each quick-convert.
+   * The small window: takes the next waiting batch sent from Explorer · Finder · Linux.
+   * null: nothing waiting. Called when the window opens and on each quick-convert.
    */
   takeQuickConverts: () => invoke<QuickConvert | null>("take_quick_converts"),
+  /** Runs immediate conversion from the small window's choice view with `preset`. */
+  startQuickConvert: (paths: string[], preset: string) => invoke<QuickConvert>("start_quick_convert", { paths, preset }),
   /** 업데이트 확인: this app's version, 켤 때 확인, the skipped version. */
   updateSettings: () => invoke<UpdateSettings>("update_settings"),
   setUpdateCheck: (auto: boolean) => invoke<UpdateSettings>("set_update_check", { auto }),
@@ -840,6 +831,10 @@ export const api = {
   closeQuickWindow: () => invoke<void>("close_quick_window"),
   /** The small 변환 창's "GodseonClip 열기": the main window, the small one closed. */
   quickOpenMain: () => invoke<void>("quick_open_main"),
+  /** The small window's "편집기에서 열기": opens `path` in the main window's editor and closes the small one. */
+  quickToEditor: (path: string) => invoke<void>("quick_to_editor", { path }),
+  /** The main window: single file handed to the editor since the last call. */
+  takeQuickOpen: () => invoke<string | null>("take_quick_open"),
   /** The small 변환 창's "일괄 변환에서 열기": these files for the main window's 일괄 변환 list. */
   quickToConvertList: (paths: string[]) => invoke<void>("quick_to_convert_list", { paths }),
   /** The main window: the files "일괄 변환에서 열기" handed over since the last call. */
@@ -884,11 +879,18 @@ export const onQueueProgress = (cb: (p: ItemProgress) => void): Promise<Unlisten
 export const onEstimateChanged = (cb: (e: EstimateEntry) => void): Promise<UnlistenFn> =>
   listen<EstimateEntry>("estimate-changed", (e) => cb(e.payload));
 
-/** Files came from Explorer · Finder (우클릭 → GodseonClip으로 변환): the small 변환 창 takes them (api.takeQuickConverts). */
+/** Files came from Explorer · Finder · Linux: the small window takes them (api.takeQuickConverts). */
 export const onQuickConvert = (cb: () => void): Promise<UnlistenFn> => listen("quick-convert", () => cb());
 
-/** The small 변환 창 handed files to the 일괄 변환 list: the main window takes them (api.takeQuickList). */
+/** A single file was handed to the editor: the main window takes it (api.takeQuickOpen). */
+export const onQuickOpen = (cb: () => void): Promise<UnlistenFn> => listen("quick-open", () => cb());
+
+/** The small window handed files to the 일괄 변환 list: the main window takes them (api.takeQuickList). */
 export const onQuickList = (cb: () => void): Promise<UnlistenFn> => listen("quick-list", () => cb());
+
+/** Shared presets or the ★ 대표 프리셋 changed in another screen or window. */
+export const onPresetsChanged = (cb: (list: PresetList) => void): Promise<UnlistenFn> =>
+  listen<PresetList>("presets-changed", (e) => cb(e.payload));
 
 /** The 작업 큐 started (true) or finished (false) running items: test encodes pause meanwhile. */
 export const onEstimatePaused = (cb: (paused: boolean) => void): Promise<UnlistenFn> =>

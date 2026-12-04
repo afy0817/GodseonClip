@@ -15,7 +15,7 @@ import type { WorkKind } from "./features/editor/TopBar";
 import { activeCount } from "./features/queue/queueView";
 import { QueueScreen } from "./features/queue/QueueScreen";
 import { NotifyProvider } from "./features/notify/Notify";
-import { useQuickList } from "./features/quick/useQuickList";
+import { useQuickList, useQuickOpen } from "./features/quick/useQuickList";
 import { UpdateProvider } from "./features/update/Update";
 import { SetupScreen } from "./features/setup/SetupScreen";
 import type { FfmpegActions } from "./features/setup/setupView";
@@ -41,11 +41,16 @@ export default function App() {
   }, []);
   const queue = useQueue();
   const openQueue = useCallback(() => setView("queue"), []);
-  // 우클릭 변환 without a 대표 프리셋 → "일괄 변환에서 열기": the files for the list (a new id each time).
+  // 우클릭 · 다음으로 열기 → 일괄 변환에서 열기 / 편집기에서 열기.
   const [incoming, setIncoming] = useState<{ id: number; paths: string[] } | null>(null);
+  const [incomingEditor, setIncomingEditor] = useState<{ id: number; path: string } | null>(null);
   useQuickList((paths) => {
     setIncoming((prev) => ({ id: (prev?.id ?? 0) + 1, paths }));
     setView("convert");
+  });
+  useQuickOpen((path) => {
+    setIncomingEditor((prev) => ({ id: (prev?.id ?? 0) + 1, path }));
+    setView("editor");
   });
   const diagnosticsRef = useRef<HTMLDivElement>(null);
   // The first search (at start) decides the first screen.
@@ -121,6 +126,7 @@ export default function App() {
           active={view === "editor"}
           ffmpeg={{ ...ffmpeg, info: ffmpeg.ready ? (locate?.info ?? null) : null }}
           mode={mode}
+          incoming={incomingEditor}
           onKind={onKind}
           queue={queue}
           queueCount={activeCount(queue.items)}

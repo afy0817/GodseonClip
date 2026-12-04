@@ -1,17 +1,16 @@
-// 우클릭 변환's small 변환 창 (2026-11-30, user request "작은 창만 띄워서 바로 변환 후 확인만 하고
-// 닫혔으면"): what it was given (quick.rs `QuickConvert`, batch after batch), each file's line as
-// its queue item goes, the heading and the buttons. Pure, no IPC (`npm run test:ts` runs it:
-// imports are types or `.ts` modules).
+// 우클릭 변환 · 다음으로 열기's small window: what it was given (quick.rs `QuickConvert`, batch after
+// batch), each file's line as it waits or converts, the heading and the buttons. Pure, no IPC
+// (`pnpm run test:ts` runs it: imports are types or `.ts` modules).
 
-import type { Msg, QueueItem, QuickConvert } from "../../lib/ipc";
+import type { ChooseReason, Msg, Named, Preset, QueueItem, QuickConvert } from "../../lib/ipc";
 import type { Messages } from "../../lib/i18n/ko.ts";
 import { say } from "../../lib/i18n/text.ts";
 import { formatBytes } from "../../lib/time.ts";
 import { nameOf } from "../convert/convertView.ts";
 
-/** What the window was given since it opened (a second right-click adds to it). */
+/** What the window was given since it opened (a second right-click or Open With adds to it). */
 export interface QuickSession {
-  /** The 대표 프리셋 the last batch was queued with. */
+  /** The preset the last batch was queued with. */
   preset: string | null;
   /** Its queue items, in order. */
   ids: number[];
@@ -19,21 +18,47 @@ export interface QuickSession {
   refused: { path: string; error: Msg }[];
   /** What the folder scan said. */
   notices: Msg[];
-  /** No 대표 프리셋: files for the 일괄 변환 list. */
-  listed: string[];
+  /** Files waiting in the choice view (Open With, or right-click convert without a ★ preset). */
+  pending: string[];
+  /** Why `pending` waits for a choice; null when empty. */
+  pendingReason: ChooseReason | null;
+  /** True when `pending` is a single non-directory file that can open directly in the editor. */
+  canEdit: boolean;
 }
 
-export const EMPTY_SESSION: QuickSession = { preset: null, ids: [], refused: [], notices: [], listed: [] };
+export const EMPTY_SESSION: QuickSession = {
+  preset: null,
+  ids: [],
+  refused: [],
+  notices: [],
+  pending: [],
+  pendingReason: null,
+  canEdit: false,
+};
 
 export function addBatch(s: QuickSession, r: QuickConvert): QuickSession {
-  if (r.kind === "listed") return { ...s, listed: [...s.listed, ...r.paths.filter((p) => !s.listed.includes(p))] };
+  if (r.kind === "choose") {
+    const merged = [...s.pending, ...r.paths.filter((p) => !s.pending.includes(p))];
+    const canEdit = merged.length === 1 && (s.pending.length === 0 ? r.canEdit : s.canEdit && r.canEdit);
+    const pendingReason = s.pendingReason === "open" ? "open" : r.reason;
+    return { ...s, pending: merged, pendingReason, canEdit };
+  }
   return {
     preset: r.preset,
     ids: [...s.ids, ...r.queued.map((q) => q.id)],
     refused: [...s.refused, ...r.refused],
     notices: [...s.notices, ...r.notices],
-    listed: s.listed,
+    pending: [],
+    pendingReason: null,
+    canEdit: false,
   };
+}
+
+/** Picks the preset shown in the choice dropdown: current pick if still present, else ★ 대표, else first preset. */
+export function pickPreset(presets: Named<Preset>[], quick: string | null, current: string | null): string | null {
+  if (current && presets.some((p) => p.name === current)) return current;
+  if (quick && presets.some((p) => p.name === quick)) return quick;
+  return presets[0]?.name ?? null;
 }
 
 export type RowTone = "wait" | "busy" | "done" | "bad" | "muted";
@@ -44,15 +69,14 @@ export interface QuickRow {
   /** Under or beside the name: the state, the result, or why. */
   detail: string;
   tone: RowTone;
-  /** 0–100 while it is in the queue; null for a file that did not go in. */
+  /** 0–100 while it is in the queue; null for a file that did not go in or waits for a choice. */
   percent: number | null;
 }
 
 function itemRow(t: Messages, id: number, item: QueueItem | undefined): QuickRow {
   const w = t.quickWindow;
   if (!item) return { key: `q${id}`, name: "", detail: w.waiting, tone: "wait", percent: 0 };
-  const name = item.info.kind === "convert" ? item.info.sourceName : nameOf(item.output);
-  const row = { key: `q${id}`, name };
+  const row = { key: `q${id}`, name: item.info.sourceName };
   switch (item.state) {
     case "waiting":
       return { ...row, detail: w.waiting, tone: "wait", percent: 0 };
@@ -69,9 +93,11 @@ function itemRow(t: Messages, id: number, item: QueueItem | undefined): QuickRow
   }
 }
 
-/** One line per file: the queued ones as their items go, then the ones that did not go in, then those waiting for a 대표. */
+/** One line per file: queued items as they run, refused items, and files waiting in the choice view. */
 export function quickRows(t: Messages, s: QuickSession, items: QueueItem[]): QuickRow[] {
   const byId = new Map(items.map((i) => [i.id, i]));
+  const pendingDetail = s.pendingReason === "noPreset" ? t.quickWindow.noPresetRow : t.quickWindow.chooseRow;
+  const pendingTone: RowTone = s.pendingReason === "noPreset" ? "muted" : "wait";
   return [
     ...s.ids.map((id) => itemRow(t, id, byId.get(id))),
     ...s.refused.map((f, i): QuickRow => ({
@@ -81,20 +107,20 @@ export function quickRows(t: Messages, s: QuickSession, items: QueueItem[]): Qui
       tone: f.error.code === "alreadyInCodec" ? "muted" : "bad",
       percent: null,
     })),
-    ...s.listed.map((p, i): QuickRow => ({ key: `l${i}`, name: nameOf(p), detail: t.quickWindow.noPresetRow, tone: "muted", percent: null })),
+    ...s.pending.map((p, i): QuickRow => ({ key: `p${i}`, name: nameOf(p), detail: pendingDetail, tone: pendingTone, percent: null })),
   ];
 }
 
 /**
- * starting: asked, nothing back yet (FFmpeg and the encoder test can take seconds) · running: an item
- * waits or runs · finished: all of them ended · noPreset: only files waiting for a 대표 · failed: the
- * request was refused (no FFmpeg) and nothing came.
+ * starting: fetching batch or starting FFmpeg · choose: waiting for the user to pick 편집기/일괄 변환
+ * or 즉시 변환 · running: an item waits or runs · finished: all items ended · failed: refused before
+ * anything could start (e.g. no FFmpeg on direct right-click convert).
  */
-export type QuickPhase = "starting" | "running" | "finished" | "noPreset" | "failed";
+export type QuickPhase = "starting" | "choose" | "running" | "finished" | "failed";
 
 export function quickPhase(s: QuickSession, items: QueueItem[], taking: boolean, error: Msg | null): QuickPhase {
   const nothing = s.ids.length === 0 && s.refused.length === 0;
-  if (nothing && s.listed.length > 0) return "noPreset";
+  if (nothing && s.pending.length > 0) return taking ? "starting" : "choose";
   if (nothing) return error && !taking ? "failed" : "starting";
   const byId = new Map(items.map((i) => [i.id, i]));
   const active = s.ids.some((id) => {
@@ -124,10 +150,12 @@ export function quickHeading(t: Messages, s: QuickSession, phase: QuickPhase, ro
   switch (phase) {
     case "starting":
       return { title: w.starting, sub: "" };
+    case "choose":
+      return s.pendingReason === "noPreset"
+        ? { title: w.noPreset, sub: w.noPresetWhy }
+        : { title: w.chooseTitle(s.pending.length), sub: w.chooseSub };
     case "running":
       return { title: w.converting(ended, queued.length), sub: preset };
-    case "noPreset":
-      return { title: w.noPreset, sub: w.noPresetWhy };
     case "failed":
       return { title: w.failed, sub: error ? say(t, error) : "" };
     case "finished": {
@@ -141,19 +169,26 @@ export function quickHeading(t: Messages, s: QuickSession, phase: QuickPhase, ro
 }
 
 /** The buttons along the bottom, the main one last. */
-export type QuickButton = "cancel" | "reveal" | "toList" | "openApp" | "close" | "ok";
+export type QuickButton = "cancel" | "reveal" | "toEditor" | "toList" | "convertNow" | "openApp" | "close" | "ok";
 
-export function quickButtons(phase: QuickPhase, s: QuickSession, rows: QuickRow[]): QuickButton[] {
+export function quickButtons(phase: QuickPhase, s: QuickSession, rows: QuickRow[], hasPreset = false): QuickButton[] {
   switch (phase) {
     case "starting":
       return ["close"];
+    case "choose":
+      if (s.canEdit) {
+        return hasPreset ? ["close", "toEditor", "convertNow"] : ["close", "toList", "toEditor"];
+      }
+      return hasPreset ? ["close", "toList", "convertNow"] : ["close", "toList"];
     case "running":
       return ["cancel"];
-    case "noPreset":
-      return ["close", "toList"];
     case "failed":
       return ["close", "openApp"];
     case "finished":
-      return [...(rows.some((r) => r.tone === "done") ? (["reveal"] as const) : []), ...(s.listed.length > 0 ? (["toList"] as const) : []), "ok"];
+      return [
+        ...(rows.some((r) => r.tone === "done") ? (["reveal"] as const) : []),
+        ...(s.pending.length > 0 ? ([s.canEdit ? "toEditor" : "toList"] as const) : []),
+        "ok",
+      ];
   }
 }
