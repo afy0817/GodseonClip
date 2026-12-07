@@ -13,6 +13,8 @@ import { usePendingUpdate } from "../update/Update";
 export type WorkKind = EditorMode | "convert";
 
 interface Props {
+  /** Whether this screen is currently visible (only its header renders the open notification panel). */
+  active?: boolean;
   /** The kind shown; null on the queue screen (no kind is pressed there). */
   kind: WorkKind | null;
   onKind: (k: WorkKind) => void;
@@ -31,7 +33,7 @@ interface Props {
 }
 
 // A newer GodseonClip release (Update.tsx) puts a dot on the settings button.
-export function TopBar({ kind, onKind, queueCount, queueCurrent, settingsCurrent = false, onOpenQueue, onOpenSettings, left, children }: Props) {
+export function TopBar({ active = true, kind, onKind, queueCount, queueCurrent, settingsCurrent = false, onOpenQueue, onOpenSettings, left, children }: Props) {
   const t = useT();
   const w = t.topBar;
   const update = usePendingUpdate();
@@ -64,7 +66,7 @@ export function TopBar({ kind, onKind, queueCount, queueCurrent, settingsCurrent
       </nav>
 
       <div className="ed-actions">
-        <NotifyButton />
+        <NotifyButton active={active} />
         <button
           type="button"
           className="ed-btn ed-queue-btn"

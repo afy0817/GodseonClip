@@ -53,6 +53,7 @@ export function QueueScreen({ active, queue, onKind, onOpenSettings }: Props) {
   return (
     <div className="ed q">
       <TopBar
+        active={active}
         kind={null}
         onKind={onKind}
         queueCount={activeCount(items)}

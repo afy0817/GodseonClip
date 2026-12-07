@@ -11,7 +11,7 @@ import type { QueueItem } from "../../lib/ipc";
 import { type QueueState, useNow } from "../../lib/useQueue";
 import { BellIcon, CheckIcon, StopIcon, WarningIcon } from "../editor/icons";
 import { baseName, finishedLine, runningStats, waitingLine } from "../queue/queueView";
-import { lastFinishedOrder, notifyGroups, overallPercent, unseenOf } from "./notifyView";
+import { isOutsideContainers, lastFinishedOrder, notifyGroups, overallPercent, unseenOf } from "./notifyView";
 import "./notify.css";
 
 /** Waiting items listed at most (the rest: a count). */
@@ -24,6 +24,7 @@ interface NotifyState {
   setOpen: (open: boolean) => void;
   /** The last `finishedOrder` the user has seen (the panel was open). */
   seenOrder: number;
+  register: (el: HTMLDivElement) => () => void;
 }
 
 const NotifyContext = createContext<NotifyState | null>(null);
@@ -32,12 +33,36 @@ const NotifyContext = createContext<NotifyState | null>(null);
 export function NotifyProvider({ queue, openQueue, children }: { queue: QueueState; openQueue: () => void; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [seenOrder, setSeenOrder] = useState(0);
+  const containers = useRef<Set<HTMLDivElement>>(new Set());
+  const register = useCallback((el: HTMLDivElement) => {
+    containers.current.add(el);
+    return () => {
+      containers.current.delete(el);
+    };
+  }, []);
   const last = lastFinishedOrder(queue.items);
   // While the panel is open, what finishes is seen.
   useEffect(() => {
     if (open) setSeenOrder((s) => Math.max(s, last));
   }, [open, last]);
-  const value: NotifyState = { queue, openQueue, open, setOpen, seenOrder };
+  // One document listener for all mounted screens so hidden screens' bells never treat clicks inside
+  // the visible panel as outside clicks and unmount buttons before `click` fires.
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (isOutsideContainers(containers.current, e.target as Node | null)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  const value: NotifyState = { queue, openQueue, open, setOpen, seenOrder, register };
   return <NotifyContext.Provider value={value}>{children}</NotifyContext.Provider>;
 }
 
@@ -52,29 +77,19 @@ export function useOpenNotify(): () => void {
 }
 
 /** The bell and its panel, a cell of the header strip (TopBar). */
-export function NotifyButton() {
+export function NotifyButton({ active = true }: { active?: boolean }) {
   const s = useContext(NotifyContext);
   const t = useT();
   const w = t.notify;
   const ref = useRef<HTMLDivElement>(null);
   const close = useCallback(() => s?.setOpen(false), [s]);
+  const register = s?.register;
 
-  // Clicking outside or Escape closes it.
   useEffect(() => {
-    if (!s?.open) return;
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) close();
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
-    };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [s?.open, close]);
+    const el = ref.current;
+    if (!el || !register) return;
+    return register(el);
+  }, [register]);
 
   if (!s) return null;
   const { items } = s.queue;
@@ -88,7 +103,7 @@ export function NotifyButton() {
         type="button"
         className="ed-btn icon ed-notify-btn"
         aria-label={w.label(g.running.length + g.waiting.length, unseen.count)}
-        aria-expanded={s.open}
+        aria-expanded={active && s.open}
         aria-haspopup="dialog"
         title={w.title}
         onClick={() => s.setOpen(!s.open)}
@@ -97,7 +112,7 @@ export function NotifyButton() {
         {unseen.count > 0 && <span className={unseen.failed ? "ed-notify-dot bad" : "ed-notify-dot"} aria-hidden="true" />}
         {percent !== null && <span className="ed-notify-bar" style={{ width: `${percent}%` }} aria-hidden="true" />}
       </button>
-      {s.open && <NotifyPanel items={items} queue={s.queue} onOpenQueue={() => (close(), s.openQueue())} />}
+      {active && s.open && <NotifyPanel items={items} queue={s.queue} onOpenQueue={() => (close(), s.openQueue())} />}
     </div>
   );
 }

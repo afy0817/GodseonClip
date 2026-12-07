@@ -127,6 +127,7 @@ export function SetupScreen(props: Props) {
   return (
     <div className="ed st">
       <TopBar
+        active={props.active}
         kind={null}
         onKind={props.onKind}
         queueCount={activeCount(queue.items)}

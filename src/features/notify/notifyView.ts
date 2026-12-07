@@ -47,3 +47,11 @@ export function overallPercent(items: QueueItem[]): number | null {
   if (running.length === 0) return null;
   return running.reduce((s, i) => s + (i.progress?.percent ?? 0), 0) / running.length;
 }
+
+/** True when `target` is outside every mounted notification bell/panel container. */
+export function isOutsideContainers<T>(containers: Iterable<{ contains(node: T): boolean }>, target: T): boolean {
+  for (const el of containers) {
+    if (el.contains(target)) return false;
+  }
+  return true;
+}

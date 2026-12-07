@@ -172,6 +172,7 @@ export function ConvertScreen({ active, ffmpeg, queue, incoming, onKind, onOpenQ
   return (
     <div className="ed ed-split cv">
       <TopBar
+        active={active}
         kind="convert"
         onKind={onKind}
         queueCount={activeCount(queue.items)}

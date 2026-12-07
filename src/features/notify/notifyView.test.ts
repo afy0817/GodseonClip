@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ExportSummary, QueueItem } from "../../lib/ipc";
-import { lastFinishedOrder, notifyGroups, overallPercent, RECENT_LIMIT, unseenOf } from "./notifyView.ts";
+import { lastFinishedOrder, notifyGroups, overallPercent, RECENT_LIMIT, unseenOf, isOutsideContainers } from "./notifyView.ts";
 
 const SUMMARY: ExportSummary = {
   visibleStart: 0,
@@ -62,4 +62,12 @@ test("overall progress of the running items", () => {
   assert.equal(overallPercent([item(1, "waiting")]), null);
   assert.equal(overallPercent([item(1, "running", { progress: progress(40) }), item(2, "running", { progress: progress(80) })]), 60);
   assert.equal(overallPercent([item(1, "running")]), 0, "started, no progress yet");
+});
+
+test("outside click check stays false when any mounted notification container holds the target", () => {
+  const hiddenA = { contains: () => false };
+  const hiddenB = { contains: () => false };
+  const visible = { contains: (target: string) => target === "reveal-btn" };
+  assert.equal(isOutsideContainers([hiddenA, visible, hiddenB], "reveal-btn"), false);
+  assert.equal(isOutsideContainers([hiddenA, visible, hiddenB], "backdrop"), true);
 });

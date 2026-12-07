@@ -597,6 +597,10 @@ fn gate(app: &AppHandle) -> std::sync::MutexGuard<'_, quick::MainGate> {
     app.state::<Mutex<quick::MainGate>>().inner().lock().unwrap()
 }
 
+fn quick_gate(app: &AppHandle) -> std::sync::MutexGuard<'_, quick::QuickWindowGate> {
+    app.state::<Mutex<quick::QuickWindowGate>>().inner().lock().unwrap()
+}
+
 fn show_window(app: &AppHandle, label: &str) {
     if let Some(window) = app.get_webview_window(label) {
         let _ = window.unminimize();
@@ -650,14 +654,10 @@ fn receive_launch(app: &AppHandle, req: quick::LaunchRequest) {
     }
 }
 
-/// The small 변환 창: brought to the front, or made — off the event loop's thread, since a callback
-/// on it (Windows' second-start message) would wait for itself.
-fn open_quick_window(app: &AppHandle) {
-    if app.get_webview_window(QUICK_WINDOW).is_some() {
-        show_window(app, QUICK_WINDOW);
-        return;
-    }
-    let app = app.clone();
+/// Spawns the single small 변환 창 off the event loop thread, since a callback on it (Windows'
+/// second-start message) would wait for itself. Callers must hold the `Opening` transition in
+/// [`quick::QuickWindowGate`] so two `"quick"` webviews are never built concurrently.
+fn spawn_quick_window(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let made = tauri::WebviewWindowBuilder::new(&app, QUICK_WINDOW, tauri::WebviewUrl::App("index.html".into()))
             .title(app.package_info().name.clone())
@@ -666,15 +666,35 @@ fn open_quick_window(app: &AppHandle) {
             .center()
             .focused(true)
             .build();
-        // Made by a request just before this one: the same window.
-        if made.is_err() {
-            show_window(&app, QUICK_WINDOW);
+        match quick_gate(&app).opened(made.is_ok()) {
+            quick::OpenedAction::Ready => {
+                // On macOS `.focused(true)` only orders the window front without activating the app;
+                // `show_window` calls `set_focus()` which brings the app in front of Finder.
+                show_window(&app, QUICK_WINDOW);
+                let _ = app.emit("quick-convert", ());
+            }
+            quick::OpenedAction::CloseNow => {
+                if let Ok(window) = made {
+                    let _ = window.close();
+                }
+            }
+            quick::OpenedAction::Failed => {}
         }
     });
 }
 
-/// The small 변환 창 closed (확인, 닫기, its close button): what it still converts is canceled, and an
-/// app that was started for it ends with it.
+/// The small 변환 창: brought to the front, or made (serialized via [`quick::QuickWindowGate`]).
+fn open_quick_window(app: &AppHandle) {
+    match quick_gate(app).request_open() {
+        quick::OpenAction::Create => spawn_quick_window(app.clone()),
+        quick::OpenAction::Show => show_window(app, QUICK_WINDOW),
+        quick::OpenAction::Wait => {}
+    }
+}
+
+/// The small 변환 창 closed (확인, 닫기, its close button): what it still converts is canceled,
+/// files that arrived while closing reopen a fresh window after `InnerWebView::drop` finishes, and
+/// otherwise an app started only for this window ends with it.
 fn quick_window_closed(app: &AppHandle) {
     let state = app.state::<AppState>();
     let ids = std::mem::take(&mut *state.quick_items.lock().unwrap());
@@ -684,8 +704,14 @@ fn quick_window_closed(app: &AppHandle) {
             let _ = state.queue.cancel(id);
         }
     }
-    if !gate(app).shown() {
-        app.exit(0);
+    let has_waiting = app.state::<quick::Inbox>().has_waiting();
+    match quick_gate(app).destroyed(has_waiting) {
+        quick::DestroyedAction::Reopen => spawn_quick_window(app.clone()),
+        quick::DestroyedAction::Done => {
+            if !gate(app).shown() {
+                app.exit(0);
+            }
+        }
     }
 }
 
@@ -702,8 +728,10 @@ fn main_ui_ready(app: AppHandle) {
 /// 확인 · 닫기 in the small 변환 창.
 #[tauri::command]
 fn close_quick_window(app: AppHandle) {
-    if let Some(window) = app.get_webview_window(QUICK_WINDOW) {
-        let _ = window.close();
+    if quick_gate(&app).request_close() {
+        if let Some(window) = app.get_webview_window(QUICK_WINDOW) {
+            let _ = window.close();
+        }
     }
 }
 
@@ -1129,6 +1157,7 @@ pub fn run() {
         // Before the plugins start: files a second start hands over while this one sets up are kept.
         .manage(inbox)
         .manage(Mutex::new(main_gate))
+        .manage(Mutex::new(quick::QuickWindowGate::default()))
         .setup(move |app| {
             let handle = app.handle().clone();
             let saved = settings_file(&handle).map(|f| settings::load(&f).settings).unwrap_or_default();
@@ -1208,6 +1237,9 @@ pub fn run() {
                     api.prevent_close();
                     request_quit(app);
                 }
+            }
+            WindowEvent::CloseRequested { .. } if window.label() == QUICK_WINDOW => {
+                let _ = quick_gate(window.app_handle()).request_close();
             }
             WindowEvent::Destroyed if window.label() == QUICK_WINDOW => quick_window_closed(window.app_handle()),
             _ => {}

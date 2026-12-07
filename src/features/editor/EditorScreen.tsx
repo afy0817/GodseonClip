@@ -524,6 +524,7 @@ export function EditorScreen({ active, ffmpeg, mode, incoming, onKind, queue, qu
   return (
     <div className="ed ed-split">
       <TopBar
+        active={active}
         kind={mode}
         onKind={onKind}
         queueCount={queueCount}

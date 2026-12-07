@@ -272,6 +272,116 @@ impl MainGate {
     }
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum QuickWindowState {
+    #[default]
+    Closed,
+    Opening,
+    Open,
+    Closing,
+}
+
+/// What [`QuickWindowGate::request_open`] asks the caller to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenAction {
+    /// Start building the single `quick` window (`Closed` -> `Opening`).
+    Create,
+    /// Already open: bring it to the front.
+    Show,
+    /// Already opening or closing (if closing, marked to reopen on `Destroyed`).
+    Wait,
+}
+
+/// What [`QuickWindowGate::opened`] asks the caller to do after `WebviewWindowBuilder::build`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenedAction {
+    /// Window built and now `Open`: bring to the front and notify the UI.
+    Ready,
+    /// Close was requested while building: close the new window now.
+    CloseNow,
+    /// Build failed; state returned to `Closed`.
+    Failed,
+}
+
+/// What [`QuickWindowGate::destroyed`] asks the caller to do on `WindowEvent::Destroyed`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DestroyedAction {
+    /// Files arrived while closing (or remain waiting in [`Inbox`]): spawn a fresh window.
+    Reopen,
+    /// Stay closed (and exit the app if the main window was never shown).
+    Done,
+}
+
+/// Serializes creating, closing and reopening the single `quick` window so two concurrent
+/// `WebviewWindowBuilder::new(_, "quick", ...)` calls never pass Tauri's `prepare_window` together
+/// and collide in wry's `WEBVIEW_STATE["quick"]` map.
+#[derive(Debug, Default)]
+pub struct QuickWindowGate {
+    state: QuickWindowState,
+    reopen: bool,
+}
+
+impl QuickWindowGate {
+    pub fn request_open(&mut self) -> OpenAction {
+        match self.state {
+            QuickWindowState::Closed => {
+                self.state = QuickWindowState::Opening;
+                self.reopen = false;
+                OpenAction::Create
+            }
+            QuickWindowState::Opening => OpenAction::Wait,
+            QuickWindowState::Open => OpenAction::Show,
+            QuickWindowState::Closing => {
+                self.reopen = true;
+                OpenAction::Wait
+            }
+        }
+    }
+
+    pub fn opened(&mut self, ok: bool) -> OpenedAction {
+        if !ok {
+            self.state = QuickWindowState::Closed;
+            self.reopen = false;
+            return OpenedAction::Failed;
+        }
+        match self.state {
+            QuickWindowState::Closing => OpenedAction::CloseNow,
+            _ => {
+                self.state = QuickWindowState::Open;
+                OpenedAction::Ready
+            }
+        }
+    }
+
+    /// Marks the window closing. True when the caller should call `window.close()` right away.
+    pub fn request_close(&mut self) -> bool {
+        self.reopen = false;
+        match self.state {
+            QuickWindowState::Open => {
+                self.state = QuickWindowState::Closing;
+                true
+            }
+            QuickWindowState::Opening => {
+                self.state = QuickWindowState::Closing;
+                false
+            }
+            QuickWindowState::Closing | QuickWindowState::Closed => false,
+        }
+    }
+
+    pub fn destroyed(&mut self, has_waiting: bool) -> DestroyedAction {
+        let reopen = self.reopen || has_waiting;
+        self.reopen = false;
+        if reopen {
+            self.state = QuickWindowState::Opening;
+            DestroyedAction::Reopen
+        } else {
+            self.state = QuickWindowState::Closed;
+            DestroyedAction::Done
+        }
+    }
+}
+
 /// Why the small window shows the choice view ([`QuickConvert::Choose`]).
 #[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -533,6 +643,41 @@ mod tests {
         g.ui_ready();
         g.files_came();
         assert!(g.shown());
+    }
+
+    #[test]
+    fn quick_window_gate_never_creates_two_windows_and_reopens_after_close() {
+        let mut g = QuickWindowGate::default();
+        assert_eq!(g.request_open(), OpenAction::Create);
+        // Concurrent requests while the first build runs wait instead of building a second window.
+        assert_eq!(g.request_open(), OpenAction::Wait);
+        assert_eq!(g.request_open(), OpenAction::Wait);
+        assert_eq!(g.opened(true), OpenedAction::Ready);
+        assert_eq!(g.request_open(), OpenAction::Show);
+
+        // Files arriving while the window is closing wait for Destroyed, then reopen.
+        assert!(g.request_close());
+        assert!(!g.request_close());
+        assert_eq!(g.request_open(), OpenAction::Wait);
+        assert_eq!(g.destroyed(false), DestroyedAction::Reopen);
+        assert_eq!(g.request_open(), OpenAction::Wait, "reopen already entered Opening");
+        assert_eq!(g.opened(true), OpenedAction::Ready);
+
+        // Files still waiting in Inbox when the user closes via OS close button also reopen.
+        assert_eq!(g.destroyed(true), DestroyedAction::Reopen);
+        assert_eq!(g.opened(true), OpenedAction::Ready);
+        assert_eq!(g.destroyed(false), DestroyedAction::Done);
+        assert_eq!(g.request_open(), OpenAction::Create);
+
+        // Close requested while still Opening closes immediately once the build finishes.
+        assert!(!g.request_close());
+        assert_eq!(g.opened(true), OpenedAction::CloseNow);
+        assert_eq!(g.destroyed(false), DestroyedAction::Done);
+
+        // Build failure resets to Closed so the next request can try again.
+        assert_eq!(g.request_open(), OpenAction::Create);
+        assert_eq!(g.opened(false), OpenedAction::Failed);
+        assert_eq!(g.request_open(), OpenAction::Create);
     }
 
     fn preset(codec: OutputCodec, suffix: Option<&str>) -> Preset {

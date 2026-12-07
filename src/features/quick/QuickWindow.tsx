@@ -48,8 +48,9 @@ function useTake(onBatch: (s: (prev: QuickSession) => QuickSession) => void) {
       try {
         do {
           again = false;
-          const r = await api.takeQuickConverts();
-          if (r && alive) {
+          while (alive) {
+            const r = await api.takeQuickConverts();
+            if (!r || !alive) break;
             setError(null);
             onBatch((s) => addBatch(s, r));
           }
