@@ -34,6 +34,7 @@ AppVerName=Godseon Clip {#AppVersion}
 AppPublisher=afy0817
 AppPublisherURL=https://github.com/afy0817/GodseonClip
 AppSupportURL=https://github.com/afy0817/GodseonClip/issues
+AppComments=영상 자르기 · 구간 제거 · 화면 효과 · H.264/H.265/AV1/WebM/GIF 변환기 (Video trim, cut, effects and converter)
 DefaultDirName={localappdata}\Programs\GodseonClip
 DisableProgramGroupPage=yes
 DisableDirPage=auto
@@ -90,13 +91,16 @@ Source: "..\..\build\windows\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversio
 Type: files; Name: "{userprograms}\GodseonClip.lnk"
 
 [Icons]
-Name: "{userprograms}\Godseon Clip"; Filename: "{app}\GodseonClip.exe"; Comment: "{cm:ShortcutComment}"
+Name: "{userprograms}\Godseon Clip"; Filename: "{app}\GodseonClip.exe"; Comment: "{cm:ShortcutComment}"; AppUserModelID: "com.godseon.clip"
 
 [Registry]
 ; 우클릭 → Godseon Clip으로 변환 / Godseon Clip에서 열기 + 연결 프로그램(다음으로 열기). 모두 HKCU, 제거할 때 지운다
 Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "Godseon Clip"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "{cm:ShortcutComment}"
 Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\GodseonClip.exe"; ValueType: string; ValueName: ""; ValueData: "{app}\GodseonClip.exe"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\GodseonClip.exe"; ValueType: string; ValueName: "Path"; ValueData: "{app}"
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mp4"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mp4\shell"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mp4\shell\GodseonClip.Convert"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ConvertWith}"; Flags: uninsdeletekey

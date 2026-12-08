@@ -2,13 +2,20 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleName</key>
+	<string>Godseon Clip</string>
 	<key>CFBundleDisplayName</key>
 	<string>Godseon Clip</string>
+	<key>CFBundleGetInfoString</key>
+	<string>Godseon Clip — 영상 자르기, 구간 제거, 화면 효과, H.264/H.265/AV1/WebM/GIF 변환기 (Video Trim, Cut, Effects &amp; Converter)</string>
 	<key>MDItemKeywords</key>
 	<array>
+		<string>Godseon Clip</string>
 		<string>Godseon</string>
 		<string>Clip</string>
 		<string>GodseonClip</string>
+		<string>갓선 클립</string>
+		<string>갓선클립</string>
 		<string>Video</string>
 		<string>Trim</string>
 		<string>Cut</string>

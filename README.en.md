@@ -1,20 +1,20 @@
-<p align="center"><img src="docs/images/icon.png" width="112" alt="GodseonClip icon"></p>
+<p align="center"><img src="docs/images/icon.png" width="112" alt="Godseon Clip icon"></p>
 
-<h1 align="center">GodseonClip</h1>
+<h1 align="center">Godseon Clip</h1>
 
 <p align="center">Video trim · cut out · H.264 / H.265 / AV1 / WebM converter for macOS, Windows and Ubuntu</p>
 
 <p align="center"><a href="README.md">한국어</a> · <b>English</b></p>
 
-![GodseonClip editor (English UI)](docs/images/english.png)
+![Godseon Clip editor (English UI)](docs/images/english.png)
 
-GodseonClip is a desktop app that **trims video losslessly in seconds** or **cuts it frame-accurately and shrinks it to H.264 · H.265 · AV1 · WebM (VP9) or makes a GIF** (Precise). Picture effects (crop · rotate · output size · mosaic · blur · picture in picture), batch conversion with estimated sizes, a job queue, and converting straight from a right-click in Explorer or the Finder. It never overwrites the original file.
+Godseon Clip is a desktop app that **trims video losslessly in seconds** or **cuts it frame-accurately and shrinks it to H.264 · H.265 · AV1 · WebM (VP9) or makes a GIF** (Precise). Picture effects (crop · rotate · output size · mosaic · blur · picture in picture), batch conversion with estimated sizes, a job queue, and converting straight from a right-click in Explorer or the Finder. It never overwrites the original file.
 
 - Tauri 2 + React 19 / TypeScript + Rust
 - Video is processed by **the FFmpeg 6.0+ you install** (not bundled — see [below](#before-you-start-install-ffmpeg))
 - UI in Korean and English
 
-> **Status:** built and verified on macOS (Apple Silicon). Installers are on [Releases](../../releases) — GitHub Actions builds all three OSes for every `v*` tag (Windows signed by SignPath Foundation, macOS not notarized yet). Windows and Ubuntu are not verified on real machines yet. The app checks GitHub releases for a new version at start and tells you (you can turn that off) and Download opens it in your browser — installing updates inside the app is the next phase.
+> **Status:** built and verified on macOS (Apple Silicon) and Windows 11. Installers are on [Releases](../../releases) — GitHub Actions builds all three OSes for every `v*` tag (Windows signed by SignPath Foundation, macOS not notarized yet). Ubuntu is not verified on real machines yet. The app checks GitHub releases for a new version at start and tells you (you can turn that off) and Download opens it in your browser — installing updates inside the app is the next phase.
 >
 > The screenshots below show the Korean UI except the one above; button names are given in English in the text. The videos and logo in them are synthetic demo clips.
 
@@ -60,13 +60,13 @@ GodseonClip is a desktop app that **trims video losslessly in seconds** or **cut
 | Mosaic · blur | Up to 20 boxes, each with its kind · strength · time range |
 | Picture in picture · logo | Up to 4 videos or images (PNG transparency too): position · size · opacity · time · mixed sound |
 | Batch convert | Files and folders (with subfolders) to H.264 · H.265 · AV1 · VP9 at once, with estimated sizes and savings first |
-| Right-click convert | Right-click videos in Explorer or the Finder → “Convert with GodseonClip” → a small window converts them with the ★ starred preset (Windows · macOS) |
+| Right-click convert | Right-click videos in Explorer or the Finder → “Convert with Godseon Clip” → a small window converts them with the ★ starred preset (Windows · macOS) |
 | Queue | Exports and conversions all go to one queue, 1–4 parallel jobs, reorder · cancel · restart · FFmpeg log |
 | Preview | Thumbnail · waveform · keyframe timeline; files the web view can't play (MKV on macOS…) get a 540p proxy automatically |
 
 ## Before you start: install FFmpeg
 
-GodseonClip **does not ship FFmpeg.** This keeps GPL encoders such as x265 and HEVC patent terms out of the app's distribution. Instead it finds the `ffmpeg` · `ffprobe` installed on your computer (6.0 or newer — libavcodec 60+). If none usable is found at first start, the app opens on its settings screen with install instructions.
+Godseon Clip **does not ship FFmpeg.** This keeps GPL encoders such as x265 and HEVC patent terms out of the app's distribution. Instead it finds the `ffmpeg` · `ffprobe` installed on your computer (6.0 or newer — libavcodec 60+). If none usable is found at first start, the app opens on its settings screen with install instructions.
 
 | OS | Install command |
 |---|---|
@@ -87,7 +87,7 @@ Download the file for your OS from [Releases](../../releases). [Install FFmpeg](
 
 | OS | File | Install |
 |---|---|---|
-| macOS (Apple Silicon · Intel) | `GodseonClip-<version>-macos-universal.dmg` | Open it and drag the app to Applications. It isn't notarized yet: if the first launch is blocked, use System Settings › Privacy & Security › **Open Anyway** (or `xattr -dr com.apple.quarantine /Applications/GodseonClip.app`) |
+| macOS (Apple Silicon · Intel) | `GodseonClip-<version>-macos-universal.dmg` | Open it and drag the app to Applications. It isn't notarized yet: if the first launch is blocked, use System Settings › Privacy & Security › **Open Anyway** (or `xattr -dr com.apple.quarantine "/Applications/Godseon Clip.app"`) |
 | Windows 10 / 11 (x64) | `GodseonClip-<version>-windows-setup.exe` · `-windows-portable.zip` | The installer needs no admin rights and installs into your user folder (`%LOCALAPPDATA%\Programs\GodseonClip`); it installs the WebView2 Runtime if missing. The portable zip just unpacks and runs |
 | Ubuntu 22.04 / 24.04 (x64) | `GodseonClip-<version>-linux-amd64.deb` · `.AppImage` | `sudo apt install ./GodseonClip-*.deb` |
 
@@ -235,12 +235,12 @@ Pick System · 한국어 · English under **언어 · Language** at the top of t
 Open videos straight in the editor or convert them immediately from Finder, Explorer, or Ubuntu Files (macOS · Windows · Ubuntu).
 
 1. Save your settings as a **Preset** in either **Editor › Export › Advanced** or **Batch convert › Advanced** (both screens share the same preset list), and click **★** to make it the starred preset.
-2. **Open With → GodseonClip** (or drop files onto the Dock icon on macOS):
+2. **Open With → Godseon Clip** (or drop files onto the Dock icon on macOS):
    - Opens a small window where you can either **Open in Editor** (**Open in Batch convert** for multiple files) or **Convert now** with any saved preset (defaulting to ★).
-3. **Right-click → Convert with GodseonClip** (converts immediately with the ★ preset without asking):
+3. **Right-click → Convert with Godseon Clip** (converts immediately with the ★ preset without asking):
    - macOS: near the bottom of the right-click menu (under **Services** if there are other services). Shows up once the app has been opened.
-   - Windows: the installer registers **Convert with GodseonClip**, **Open in GodseonClip**, and **Open With** (on Windows 11 under **Show more options**; the portable zip has none). Uninstalling removes them.
-   - Ubuntu: the `.deb` package registers both **GodseonClip** and **Convert with GodseonClip** under **Open With** (CLI `--convert` / `--open` also work).
+   - Windows: the installer registers **Convert with Godseon Clip**, **Open in Godseon Clip**, and **Open With** (on Windows 11 under **Show more options**; the portable zip has none). Uninstalling removes them.
+   - Ubuntu: the `.deb` package registers both **Godseon Clip** and **Convert with Godseon Clip** under **Open With** (CLI `--convert` / `--open` also work).
 4. During conversion, the small window shows per-file progress, result name · size, and **Show in Folder**. **OK** closes it (and quits the app if it was launched only for this). **Cancel** or closing the window cancels remaining work.
 
 Without a starred preset, the small window lets you pick any saved preset to convert now, or hand the files to **Open in Editor** / **Open in Batch convert**.
@@ -298,10 +298,10 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 - Only files that GitHub Actions builds from this repository's source are signed, and an approver approves each release's signing request by hand.
 - Committers and reviewers: [afy0817](https://github.com/afy0817)
 - Approvers: [afy0817](https://github.com/afy0817)
-- Privacy: GodseonClip sends no video, file or usage information over the network. At start it only asks GitHub whether there is a new version (you can turn that off) — [Privacy policy](PRIVACY.md).
+- Privacy: Godseon Clip sends no video, file or usage information over the network. At start it only asks GitHub whether there is a new version (you can turn that off) — [Privacy policy](PRIVACY.md).
 
 ## License
 
 [MIT](LICENSE). Open source components included: [Tauri](https://tauri.app) (MIT / Apache-2.0), [React](https://react.dev) (MIT), and other Rust · npm dependencies (MIT / Apache-2.0 and similar — `src-tauri/Cargo.lock`, `pnpm-lock.yaml`).
 
-FFmpeg is not included in GodseonClip and has its own licenses (LGPL / GPL). Patent terms for H.265 (HEVC) output are for the user to check.
+FFmpeg is not included in Godseon Clip and has its own licenses (LGPL / GPL). Patent terms for H.265 (HEVC) output are for the user to check.

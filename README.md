@@ -1,20 +1,20 @@
-<p align="center"><img src="docs/images/icon.png" width="112" alt="GodseonClip 아이콘"></p>
+<p align="center"><img src="docs/images/icon.png" width="112" alt="Godseon Clip 아이콘"></p>
 
-<h1 align="center">GodseonClip</h1>
+<h1 align="center">Godseon Clip</h1>
 
 <p align="center">맥 · 윈도우 · 우분투에서 쓰는 영상 자르기 · 구간 제거 · H.264 / H.265 / AV1 / WebM 변환기</p>
 
 <p align="center"><b>한국어</b> · <a href="README.en.md">English</a></p>
 
-![GodseonClip 편집기](docs/images/editor.png)
+![Godseon Clip 편집기](docs/images/editor.png)
 
-GodseonClip은 영상을 **원본 그대로 빠르게 자르거나**(무손실), **프레임 단위로 정확히 잘라 H.264 · H.265 · AV1 · WebM(VP9)으로 줄이거나 GIF로 만드는**(정밀) 데스크톱 앱입니다. 크롭 · 회전 · 출력 크기 · 모자이크 · 블러 · PiP 같은 화면 효과, 폴더째 넣는 일괄 변환과 예상 크기, 작업 큐, 탐색기 · Finder 우클릭 한 번으로 바로 변환까지 합니다. 원본 파일은 절대 덮어쓰지 않습니다.
+Godseon Clip은 영상을 **원본 그대로 빠르게 자르거나**(무손실), **프레임 단위로 정확히 잘라 H.264 · H.265 · AV1 · WebM(VP9)으로 줄이거나 GIF로 만드는**(정밀) 데스크톱 앱입니다. 크롭 · 회전 · 출력 크기 · 모자이크 · 블러 · PiP 같은 화면 효과, 폴더째 넣는 일괄 변환과 예상 크기, 작업 큐, 탐색기 · Finder 우클릭 한 번으로 바로 변환까지 합니다. 원본 파일은 절대 덮어쓰지 않습니다.
 
 - Tauri 2 + React 19 / TypeScript + Rust
 - 영상 처리는 **사용자가 설치한 FFmpeg 6.0 이상**으로 합니다 (앱에 넣지 않음 — [아래](#준비-ffmpeg-설치))
 - 화면은 한국어 / 영어
 
-> **지금 상태:** macOS(Apple Silicon)에서 만들고 검증했습니다. 설치 파일은 [Releases](../../releases)에서 받습니다 — `v*` 태그마다 GitHub Actions가 세 OS를 빌드합니다 (Windows는 SignPath Foundation 서명, macOS는 아직 공증 전). Windows · Ubuntu는 실기기 검증 전입니다. 새 버전은 켤 때 GitHub 릴리즈에서 확인해 알려 주고(설정에서 끌 수 있음) 받기는 브라우저로 — 앱 안에서 바로 설치하는 자동 업데이트는 다음 단계입니다.
+> **지금 상태:** macOS(Apple Silicon) · Windows 11에서 검증했습니다. 설치 파일은 [Releases](../../releases)에서 받습니다 — `v*` 태그마다 GitHub Actions가 세 OS를 빌드합니다 (Windows는 SignPath Foundation 서명, macOS는 아직 공증 전). Ubuntu는 실기기 검증 전입니다. 새 버전은 켤 때 GitHub 릴리즈에서 확인해 알려 주고(설정에서 끌 수 있음) 받기는 브라우저로 — 앱 안에서 바로 설치하는 자동 업데이트는 다음 단계입니다.
 >
 > 아래 화면의 영상 · 로고는 설명용으로 합성한 데모 클립입니다.
 
@@ -60,13 +60,13 @@ GodseonClip은 영상을 **원본 그대로 빠르게 자르거나**(무손실),
 | 모자이크 · 블러 | 사각형 영역 최대 20개, 영역마다 종류 · 강도 · 시간 구간 |
 | PiP · 로고 | 영상 · 이미지(PNG 투명 포함) 최대 4개, 위치 · 크기 · 불투명도 · 시간 · 소리 섞기 |
 | 일괄 변환 | 파일 · 폴더(하위 폴더까지)를 한 번에 H.264 · H.265 · AV1 · VP9로, 변환 전에 예상 크기 · 절감률 |
-| 우클릭 변환 | 탐색기 · Finder에서 영상을 우클릭 → ‘GodseonClip으로 변환’ → 작은 창에서 ★ 대표 프리셋으로 바로 변환 (Windows · macOS) |
+| 우클릭 변환 | 탐색기 · Finder에서 영상을 우클릭 → ‘Godseon Clip으로 변환’ → 작은 창에서 ★ 대표 프리셋으로 바로 변환 (Windows · macOS) |
 | 작업 큐 | 내보내기 · 변환이 모두 큐에 쌓임, 동시 작업 1~4개, 순서 · 취소 · 다시 시작 · FFmpeg 로그 |
 | 미리보기 | 썸네일 · 파형 · 키프레임 타임라인, 웹뷰가 못 여는 MKV 등은 540p 프록시를 자동으로 만들어 재생 |
 
 ## 준비: FFmpeg 설치
 
-GodseonClip은 FFmpeg를 **앱에 넣어 배포하지 않습니다.** x265 같은 GPL 인코더와 HEVC 특허 조건을 앱 배포에 끌어들이지 않으려고 정한 정책입니다. 대신 컴퓨터에 설치된 `ffmpeg` · `ffprobe`(6.0 이상 — libavcodec 60+)를 찾아 씁니다. 처음 켰을 때 쓸 수 있는 FFmpeg가 없으면 앱이 설정 화면으로 시작해 설치 방법을 보여 줍니다.
+Godseon Clip은 FFmpeg를 **앱에 넣어 배포하지 않습니다.** x265 같은 GPL 인코더와 HEVC 특허 조건을 앱 배포에 끌어들이지 않으려고 정한 정책입니다. 대신 컴퓨터에 설치된 `ffmpeg` · `ffprobe`(6.0 이상 — libavcodec 60+)를 찾아 씁니다. 처음 켰을 때 쓸 수 있는 FFmpeg가 없으면 앱이 설정 화면으로 시작해 설치 방법을 보여 줍니다.
 
 | OS | 설치 명령 |
 |---|---|
@@ -87,7 +87,7 @@ GodseonClip은 FFmpeg를 **앱에 넣어 배포하지 않습니다.** x265 같�
 
 | OS | 파일 | 설치 |
 |---|---|---|
-| macOS (Apple Silicon · Intel) | `GodseonClip-<버전>-macos-universal.dmg` | 열어서 Applications로 끌기. 아직 공증 전이라 처음 열 때 막히면 시스템 설정 › 개인정보 보호 및 보안 › **그래도 열기** (또는 `xattr -dr com.apple.quarantine /Applications/GodseonClip.app`) |
+| macOS (Apple Silicon · Intel) | `GodseonClip-<버전>-macos-universal.dmg` | 열어서 Applications로 끌기. 아직 공증 전이라 처음 열 때 막히면 시스템 설정 › 개인정보 보호 및 보안 › **그래도 열기** (또는 `xattr -dr com.apple.quarantine "/Applications/Godseon Clip.app"`) |
 | Windows 10 / 11 (x64) | `GodseonClip-<버전>-windows-setup.exe` · `-windows-portable.zip` | 설치 파일은 관리자 권한 없이 사용자 폴더(`%LOCALAPPDATA%\Programs\GodseonClip`)에 설치하고, WebView2 런타임이 없으면 받아서 설치합니다. 휴대용은 압축만 풀어 실행 |
 | Ubuntu 22.04 / 24.04 (x64) | `GodseonClip-<버전>-linux-amd64.deb` · `.AppImage` | `sudo apt install ./GodseonClip-*.deb` |
 
@@ -237,12 +237,12 @@ H.264 · H.265 · AV1로 정밀 내보내기를 할 때도 **프레임레이트*
 앱을 먼저 켜지 않고 Finder · 탐색기 · Ubuntu 파일 관리자에서 영상을 바로 열거나 변환합니다 (macOS · Windows · Ubuntu).
 
 1. **편집기 › 내보내기 › 고급** 또는 **일괄 변환 › 고급**에서 쓸 설정을 **프리셋**으로 저장합니다(두 화면이 같은 프리셋을 공유합니다). 프리셋 옆 **★**를 누르면 대표 프리셋으로 지정됩니다.
-2. **다음으로 열기 (연결 프로그램 / 다른 프로그램으로 열기) → GodseonClip** (macOS는 Dock 아이콘 드롭도 가능):
+2. **다음으로 열기 (연결 프로그램 / 다른 프로그램으로 열기) → Godseon Clip** (macOS는 Dock 아이콘 드롭도 가능):
    - 작은 창이 떠서 **편집기에서 열기**(여러 파일은 **일괄 변환에서 열기**)와 저장한 프리셋(기본값 ★)으로 **즉시 변환**을 바로 고를 수 있습니다.
-3. **우클릭 → GodseonClip으로 변환** (묻지 않고 ★ 대표 프리셋으로 바로 변환):
+3. **우클릭 → Godseon Clip으로 변환** (묻지 않고 ★ 대표 프리셋으로 바로 변환):
    - macOS: 우클릭 메뉴 아래쪽 (다른 서비스가 있으면 **서비스** 안). 앱을 한 번 열어 두면 나타납니다.
-   - Windows: 설치 파일로 설치하면 **GodseonClip으로 변환** · **GodseonClip에서 열기**와 **연결 프로그램** 항목이 생깁니다 (윈도우 11은 **더 많은 옵션 표시** 안, 휴대용 zip은 메뉴 없음). 제거하면 모두 지워집니다.
-   - Ubuntu: `.deb` 설치 시 파일 관리자 **다른 프로그램으로 열기**에 **GodseonClip**과 **GodseonClip으로 변환**이 함께 등록됩니다 (`.AppImage` · CLI는 `--convert` / `--open` 인자 지원).
+   - Windows: 설치 파일로 설치하면 **Godseon Clip으로 변환** · **Godseon Clip에서 열기**와 **연결 프로그램** 항목이 생깁니다 (윈도우 11은 **더 많은 옵션 표시** 안, 휴대용 zip은 메뉴 없음). 제거하면 모두 지워집니다.
+   - Ubuntu: `.deb` 설치 시 파일 관리자 **다른 프로그램으로 열기**에 **Godseon Clip**과 **Godseon Clip으로 변환**이 함께 등록됩니다 (`.AppImage` · CLI는 `--convert` / `--open` 인자 지원).
 4. 변환을 시작하면 작은 창에서 파일마다 진행률과 결과 이름 · 크기 · **폴더에서 보기**를 보여 주고, **확인**을 누르면 닫힙니다. 앱이 꺼져 있었다면 앱도 같이 끝나고, 열려 있었다면 작업하던 창은 그대로입니다. 변환 중에 **취소**하거나 창을 닫으면 남은 변환을 취소합니다.
 
 대표 프리셋이 없으면 작은 창에서 저장된 프리셋을 골라 바로 변환하거나, **편집기에서 열기** · **일괄 변환에서 열기**로 넘길 수 있습니다.
@@ -300,10 +300,10 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 - 서명하는 파일은 이 저장소의 소스로 GitHub Actions가 빌드한 것뿐이고, 릴리즈마다 승인자가 서명 요청을 직접 승인합니다.
 - Committers and reviewers: [afy0817](https://github.com/afy0817)
 - Approvers: [afy0817](https://github.com/afy0817)
-- 개인정보: GodseonClip은 영상 · 파일 · 사용 정보를 네트워크로 보내지 않습니다. 켤 때 GitHub에 새 버전이 있는지만 묻습니다 (설정에서 끌 수 있음) — [개인정보처리방침](PRIVACY.md).
+- 개인정보: Godseon Clip은 영상 · 파일 · 사용 정보를 네트워크로 보내지 않습니다. 켤 때 GitHub에 새 버전이 있는지만 묻습니다 (설정에서 끌 수 있음) — [개인정보처리방침](PRIVACY.md).
 
 ## 라이선스
 
 [MIT](LICENSE). 들어 있는 오픈 소스 구성 요소: [Tauri](https://tauri.app) (MIT / Apache-2.0), [React](https://react.dev) (MIT), 그 밖의 Rust · npm 의존성 (MIT / Apache-2.0 등 — `src-tauri/Cargo.lock`, `pnpm-lock.yaml`).
 
-FFmpeg는 GodseonClip에 포함되지 않으며 자체 라이선스(LGPL / GPL)를 따릅니다. H.265(HEVC)로 인코딩한 결과물의 특허 조건은 쓰는 쪽에서 확인해야 합니다.
+FFmpeg는 Godseon Clip에 포함되지 않으며 자체 라이선스(LGPL / GPL)를 따릅니다. H.265(HEVC)로 인코딩한 결과물의 특허 조건은 쓰는 쪽에서 확인해야 합니다.

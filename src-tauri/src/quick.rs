@@ -926,8 +926,11 @@ mod tests {
 
         for app_line in [
             r#"Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "Godseon Clip"; Flags: uninsdeletekey"#,
+            r#"Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "{cm:ShortcutComment}""#,
             r#"Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"",0""#,
             r#"Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" ""%1""""#,
+            r#"Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\GodseonClip.exe"; ValueType: string; ValueName: ""; ValueData: "{app}\GodseonClip.exe"; Flags: uninsdeletekey"#,
+            r#"Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\GodseonClip.exe"; ValueType: string; ValueName: "Path"; ValueData: "{app}""#,
         ] {
             assert!(iss.lines().any(|l| l == app_line), "missing: {app_line}");
         }
@@ -957,14 +960,15 @@ mod tests {
         }
         let registry: Vec<&str> =
             iss.split("\n[Registry]\n").nth(1).unwrap().split("\n[").next().unwrap().lines().filter(|l| l.starts_with("Root:")).collect();
-        assert_eq!(registry.len(), 3 + 14 * convert::VIDEO_EXTENSIONS.len(), "nothing else in [Registry]");
+        assert_eq!(registry.len(), 6 + 14 * convert::VIDEO_EXTENSIONS.len(), "nothing else in [Registry]");
         assert!(registry.iter().all(|l| l.starts_with("Root: HKCU; ")), "no administrator rights");
         for setting in [
             "AppName=Godseon Clip",
+            "AppComments=",
             "PrivilegesRequired=lowest",
             "ChangesAssociations=yes",
             r#"Type: files; Name: "{userprograms}\GodseonClip.lnk""#,
-            r#"Name: "{userprograms}\Godseon Clip"; Filename: "{app}\GodseonClip.exe"; Comment: "{cm:ShortcutComment}""#,
+            r#"Name: "{userprograms}\Godseon Clip"; Filename: "{app}\GodseonClip.exe"; Comment: "{cm:ShortcutComment}"; AppUserModelID: "com.godseon.clip""#,
             "english.ConvertWith=",
             "korean.ConvertWith=",
             "english.OpenWith=",
@@ -987,8 +991,12 @@ mod tests {
         assert_eq!(value("NSMessage"), Some("quickConvert"));
         assert!(include_str!("services.rs").contains("#[unsafe(method(quickConvert:userData:error:))]"));
         let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(value("CFBundleName"), Some("Godseon Clip"));
         assert_eq!(value("CFBundleDisplayName"), Some("Godseon Clip"));
+        assert!(value("CFBundleGetInfoString").is_some_and(|s| s.starts_with("Godseon Clip")));
         assert!(plist.contains("<key>MDItemKeywords</key>"));
+        assert!(plist.contains("<string>Godseon Clip</string>"));
+        assert!(plist.contains("<string>갓선 클립</string>"));
         assert_eq!(value("NSPortName"), conf["productName"].as_str(), "the bundle's name");
         assert_eq!(value("default"), Some("Convert with Godseon Clip"));
         let send = plist.split("<key>NSSendFileTypes</key>").nth(1).unwrap().split("</array>").next().unwrap();
