@@ -94,7 +94,9 @@ pub fn candidate_dirs() -> Vec<PathBuf> {
         dirs.push("/opt/local/bin".into());
     } else if cfg!(windows) {
         if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-            dirs.push(PathBuf::from(local).join("Microsoft").join("WinGet").join("Links"));
+            let winget = PathBuf::from(local).join("Microsoft").join("WinGet");
+            dirs.push(winget.join("Links"));
+            dirs.extend(winget_package_bins(&winget.join("Packages")));
         }
         if let Some(home) = std::env::var_os("USERPROFILE") {
             dirs.push(PathBuf::from(home).join("scoop").join("shims"));
@@ -102,6 +104,7 @@ pub fn candidate_dirs() -> Vec<PathBuf> {
         if let Some(data) = std::env::var_os("ProgramData") {
             dirs.push(PathBuf::from(data).join("chocolatey").join("bin"));
         }
+        dirs.push(PathBuf::from(r"C:\ffmpeg\bin"));
     } else {
         dirs.push("/usr/bin".into());
         dirs.push("/usr/local/bin".into());
@@ -110,6 +113,44 @@ pub fn candidate_dirs() -> Vec<PathBuf> {
     let mut seen = std::collections::HashSet::new();
     dirs.retain(|d| !d.as_os_str().is_empty() && seen.insert(d.clone()));
     dirs
+}
+
+/// Finds `bin` folders inside WinGet FFmpeg packages (e.g. `Gyan.FFmpeg_*\\ffmpeg-9.1-full_build\\bin`),
+/// so an already-running app locates FFmpeg right after `winget install` without waiting for a new PATH.
+fn winget_package_bins(packages_dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(packages_dir) else {
+        return Vec::new();
+    };
+    let mut pkg_dirs: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_dir()
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.to_ascii_lowercase().contains("ffmpeg"))
+        })
+        .collect();
+    pkg_dirs.sort_by(|a, b| b.cmp(a));
+    let mut bins = Vec::new();
+    for pkg in pkg_dirs {
+        let direct_bin = pkg.join("bin");
+        if direct_bin.is_dir() {
+            bins.push(direct_bin);
+        }
+        if let Ok(children) = std::fs::read_dir(&pkg) {
+            let mut subdirs: Vec<PathBuf> = children.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+            subdirs.sort_by(|a, b| b.cmp(a));
+            for sub in subdirs {
+                let sub_bin = sub.join("bin");
+                if sub_bin.is_dir() {
+                    bins.push(sub_bin);
+                }
+            }
+        }
+        bins.push(pkg);
+    }
+    bins
 }
 
 /// Turns a user-supplied path (the ffmpeg file or its folder) into the ffmpeg path.
@@ -584,6 +625,21 @@ libavcodec     62.  3.100 / 62.  3.100";
         let (r, _) = locate_with(Some(ENTERED), Some(SAVED), only(&[]), || not_found(vec!["/opt/homebrew/bin".into()], None));
         assert!(!r.found);
         assert_eq!(r.notices.len(), 2);
+    }
+
+    #[test]
+    fn winget_package_bins_finds_nested_ffmpeg_bin_folders() {
+        let dir = std::env::temp_dir().join(format!("godseon winget 탐색 {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let gyan_bin = dir.join("Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe").join("ffmpeg-9.1-full_build").join("bin");
+        let other_bin = dir.join("Other.Tool_123").join("bin");
+        std::fs::create_dir_all(&gyan_bin).unwrap();
+        std::fs::create_dir_all(&other_bin).unwrap();
+
+        let found = winget_package_bins(&dir);
+        assert!(found.contains(&gyan_bin), "{found:?}");
+        assert!(!found.contains(&other_bin), "{found:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -80,12 +80,12 @@ test("the settings card's lines", () => {
   const at = new Date(2026, 11, 3, 9, 5).getTime();
   assert.equal(clockOf(at), "09:05");
   const idleOff = updateLine(ko, { state: "idle" }, "1.2.0", null, false);
-  assert.deepEqual([idleOff.tone, idleOff.title, idleOff.detail], ["muted", "GodseonClip 1.2.0", ko.update.notChecked]);
+  assert.deepEqual([idleOff.tone, idleOff.title, idleOff.detail], ["muted", "Godseon Clip 1.2.0", ko.update.notChecked]);
   assert.equal(updateLine(ko, { state: "checking" }, "1.2.0", null, true).detail, "새 버전을 확인하는 중…");
   const failed = updateLine(ko, { state: "failed", detail: "HTTP 403", at }, "1.2.0", null, true);
   assert.deepEqual([failed.tone, failed.detail], ["bad", "확인하지 못했습니다 (HTTP 403) — 인터넷 연결을 확인하고 다시 시도하세요."]);
   const latest = updateLine(ko, { state: "done", release: r, at }, "1.2.1", null, true);
-  assert.deepEqual([latest.tone, latest.title, latest.detail, latest.release], ["ok", "GodseonClip 1.2.1 — 최신 버전입니다", "09:05에 GitHub 릴리즈에서 확인", null]);
+  assert.deepEqual([latest.tone, latest.title, latest.detail, latest.release], ["ok", "Godseon Clip 1.2.1 — 최신 버전입니다", "09:05에 GitHub 릴리즈에서 확인", null]);
   const none = updateLine(ko, { state: "done", release: null, at }, "1.2.0", null, true);
   assert.equal(none.tone, "ok", "no release yet: nothing newer");
   const fresh = updateLine(ko, { state: "done", release: r, at }, "1.2.0", null, true);
@@ -98,5 +98,5 @@ test("English", () => {
   const r = releaseOf(github) as Release;
   const fresh = updateLine(en, { state: "done", release: r, at: 0 }, "1.2.0", null, true);
   assert.deepEqual([fresh.title, fresh.detail], ["New version 1.2.1", "You have 1.2.0 · released 2026-12-03"]);
-  assert.equal(en.update.noticeTitle("1.2.1"), "New version GodseonClip 1.2.1");
+  assert.equal(en.update.noticeTitle("1.2.1"), "New version Godseon Clip 1.2.1");
 });

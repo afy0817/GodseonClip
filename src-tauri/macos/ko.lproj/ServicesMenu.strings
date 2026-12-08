@@ -1,2 +1,2 @@
 /* Finder 우클릭 → 서비스: 영상 파일을 대표 프리셋으로 바로 변환 (Info.plist NSServices, src-tauri/src/services.rs) */
-"Convert with GodseonClip" = "GodseonClip으로 변환";
+"Convert with Godseon Clip" = "Godseon Clip으로 변환";

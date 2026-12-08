@@ -350,13 +350,13 @@ export const ko = {
       macos: {
         brewFirst: "Homebrew가 없다면 먼저 설치합니다.",
         brewLink: "brew.sh에서 설치 방법 보기",
-        comeBack: "GodseonClip으로 돌아와 ‘다시 찾기’를 누릅니다.",
-        note: "Finder로 연 앱은 터미널의 PATH를 모르기 때문에, GodseonClip이 /opt/homebrew/bin(Apple Silicon)과 /usr/local/bin(Intel)을 직접 확인합니다. 하드웨어 인코딩은 H.265만 지원되고, AV1은 CPU로 처리합니다.",
+        comeBack: "Godseon Clip으로 돌아와 ‘다시 찾기’를 누릅니다.",
+        note: "Finder로 연 앱은 터미널의 PATH를 모르기 때문에, Godseon Clip이 /opt/homebrew/bin(Apple Silicon)과 /usr/local/bin(Intel)을 직접 확인합니다. 하드웨어 인코딩은 H.265만 지원되고, AV1은 CPU로 처리합니다.",
       },
       windows: {
         run: "PowerShell이나 터미널에서 실행합니다.",
         more: "Scoop을 쓴다면 scoop install ffmpeg, Chocolatey라면 choco install ffmpeg",
-        thenLocate: "설치가 끝나면 ‘다시 찾기’를 누릅니다. 그래도 못 찾으면 GodseonClip을 다시 시작하세요.",
+        thenLocate: "설치가 끝나면 ‘다시 찾기’를 누릅니다. 그래도 못 찾으면 Godseon Clip을 다시 시작하세요.",
         note: "하드웨어 인코딩(NVENC · QSV · AMF)에는 최신 그래픽 드라이버가 필요합니다. AV1 하드웨어 인코딩은 RTX 40 · Intel Arc · Radeon RX 7000 이후 GPU에서만 됩니다.",
       },
       linux: {
@@ -782,7 +782,7 @@ export const ko = {
     star: "대표 프리셋으로 정하기",
     unstar: "대표 프리셋 해제",
     starred: (name: string) => `★ ${name}`,
-    starNote: (name: string) => `★ 대표 ‘${name}’ — 편집기 · 일괄 변환 공용 프리셋입니다. 우클릭 ‘GodseonClip으로 변환’이나 ‘다음으로 열기’ 즉시 변환에 이 설정을 씁니다.`,
+    starNote: (name: string) => `★ 대표 ‘${name}’ — 편집기 · 일괄 변환 공용 프리셋입니다. 우클릭 ‘Godseon Clip으로 변환’이나 ‘다음으로 열기’ 즉시 변환에 이 설정을 씁니다.`,
     noStarNote: "편집기와 일괄 변환이 같은 프리셋을 씁니다. ★로 대표 프리셋을 정하면 우클릭 · 다음으로 열기에서 바로 변환합니다.",
     listed: (n: number) => `외부에서 받은 파일 ${n}개를 목록에 넣었습니다.`,
     listedWhy: "고급 → 프리셋에서 설정을 저장하고 ★를 누르면, 다음부터는 우클릭이나 다음으로 열기에서 바로 변환할 수 있습니다.",
@@ -791,8 +791,8 @@ export const ko = {
   /** 앱 업데이트 (src/features/update/): the latest GitHub release against this version. */
   update: {
     label: "앱 업데이트",
-    current: (v: string) => `GodseonClip ${v}`,
-    latest: (v: string) => `GodseonClip ${v} — 최신 버전입니다`,
+    current: (v: string) => `Godseon Clip ${v}`,
+    latest: (v: string) => `Godseon Clip ${v} — 최신 버전입니다`,
     available: (v: string) => `새 버전 ${v}`,
     published: (current: string, date: string | null) => (date ? `지금 쓰는 버전 ${current} · ${date} 공개` : `지금 쓰는 버전 ${current}`),
     checking: "새 버전을 확인하는 중…",
@@ -808,7 +808,7 @@ export const ko = {
     auto: "켤 때 새 버전 확인",
     autoHelp: "앱을 켤 때 GitHub에 최신 릴리즈 정보를 한 번 묻습니다. 영상 · 사용 정보는 보내지 않습니다.",
     downloadHelp: "받기는 이 OS의 설치 파일(Linux는 릴리즈 페이지)을 기본 브라우저로 엽니다. 받은 파일로 설치하면 설정 · 프리셋은 그대로입니다.",
-    noticeTitle: (v: string) => `새 버전 GodseonClip ${v}`,
+    noticeTitle: (v: string) => `새 버전 Godseon Clip ${v}`,
     close: "닫기",
     settingsDot: "새 버전이 있습니다",
   },
@@ -840,7 +840,7 @@ export const ko = {
     cancel: "취소",
     reveal: "폴더에서 보기",
     toList: "일괄 변환에서 열기",
-    openApp: "GodseonClip 열기",
+    openApp: "Godseon Clip 열기",
     close: "닫기",
     ok: "확인",
   },
@@ -948,7 +948,7 @@ export const ko = {
     browseTitle: "ffmpeg 실행 파일 선택",
     eyebrow: "설정 · 첫 실행",
     title: "FFmpeg 설정",
-    intro: "GodseonClip은 영상 처리를 FFmpeg로 합니다. 앱에 들어 있지 않으니 처음 한 번만 설치해 주세요. FFmpeg는 무료입니다.",
+    intro: "Godseon Clip은 영상 처리를 FFmpeg로 합니다. 앱에 들어 있지 않으니 처음 한 번만 설치해 주세요. FFmpeg는 무료입니다.",
     language: {
       system: "시스템 설정",
       note: "바로 바뀌고 다음 실행에도 유지됩니다. 파일 선택 창처럼 OS가 그리는 창은 OS 언어를 따릅니다.",
@@ -976,7 +976,7 @@ export const ko = {
     why: "왜 앱에 포함하지 않나요?",
     whyLabel: "FFmpeg를 포함하지 않는 이유",
     whyText:
-      "FFmpeg의 H.265 인코더(x265)에는 GPL 라이선스와 특허 조건이 따라옵니다. 직접 설치한 FFmpeg를 쓰면 GodseonClip은 인코더를 배포하지 않아 조건이 단순해지고, FFmpeg는 OS의 패키지 관리자로 따로 업데이트됩니다. AV1은 로열티 프리를 목표로 만든 코덱입니다.",
+      "FFmpeg의 H.265 인코더(x265)에는 GPL 라이선스와 특허 조건이 따라옵니다. 직접 설치한 FFmpeg를 쓰면 Godseon Clip은 인코더를 배포하지 않아 조건이 단순해지고, FFmpeg는 OS의 패키지 관리자로 따로 업데이트됩니다. AV1은 로열티 프리를 목표로 만든 코덱입니다.",
     diag: "진단",
     diagText:
       "기술 검증 화면 — 인코더 실측 표, 파일 열기 · 미리보기 재생 · 프록시 · 썸네일 · 파형, 무손실 자르기, 결과 복사. 새 OS나 기기에서 확인할 때 씁니다.",

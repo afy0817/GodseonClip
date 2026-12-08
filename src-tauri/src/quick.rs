@@ -28,6 +28,7 @@ use serde::Serialize;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// Right-click "GodseonClip으로 변환": `GodseonClip --convert "<file>"`.
 pub const CONVERT_FLAG: &str = "--convert";
@@ -407,6 +408,78 @@ pub fn can_open_in_editor(paths: &[String]) -> bool {
     matches!(paths, [one] if !Path::new(one).is_dir())
 }
 
+/// Time window to merge rapid `--open` invocations (Windows Explorer runs one process per selected file).
+pub const OPEN_BURST_WINDOW: Duration = Duration::from_millis(600);
+
+/// Where `--open` paths go in the main window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenTarget {
+    Editor(String),
+    ConvertList(Vec<String>),
+}
+
+/// Coalesces rapid `--open` calls into the 일괄 변환 list so Windows Explorer multi-select opens all
+/// selected files together instead of overwriting the editor with only the last file.
+#[derive(Debug)]
+pub struct OpenCoalescer {
+    window: Duration,
+    last_at: Option<Instant>,
+    paths: Vec<String>,
+    sent_list: bool,
+}
+
+impl Default for OpenCoalescer {
+    fn default() -> Self {
+        Self::new(OPEN_BURST_WINDOW)
+    }
+}
+
+impl OpenCoalescer {
+    pub fn new(window: Duration) -> Self {
+        Self { window, last_at: None, paths: Vec::new(), sent_list: false }
+    }
+
+    pub fn push(&mut self, paths: Vec<String>, now: Instant) -> Option<OpenTarget> {
+        let mut incoming = Vec::new();
+        for p in paths {
+            if !p.is_empty() && !incoming.contains(&p) {
+                incoming.push(p);
+            }
+        }
+        if incoming.is_empty() {
+            return None;
+        }
+        let in_burst = self.last_at.is_some_and(|t| now.saturating_duration_since(t) <= self.window);
+        if !in_burst && can_open_in_editor(&incoming) {
+            let one = incoming[0].clone();
+            self.last_at = Some(now);
+            self.paths = incoming;
+            self.sent_list = false;
+            return Some(OpenTarget::Editor(one));
+        }
+        if !in_burst {
+            self.paths.clear();
+            self.sent_list = false;
+        }
+        let mut added = Vec::new();
+        for p in incoming {
+            if !self.paths.contains(&p) {
+                self.paths.push(p.clone());
+                added.push(p);
+            }
+        }
+        self.last_at = Some(now);
+        if !self.sent_list {
+            self.sent_list = true;
+            Some(OpenTarget::ConvertList(self.paths.clone()))
+        } else if !added.is_empty() {
+            Some(OpenTarget::ConvertList(added))
+        } else {
+            None
+        }
+    }
+}
+
 /// Converts a unified [`Preset`] into 일괄 변환 [`ConvertSettings`] when it uses a convert-capable
 /// codec (`precise` + H.264 / H.265 / AV1 / VP9) and a standard resolution (`source` / 1080p / 720p).
 /// Returns `None` for lossless, `source` codec, `gif`, or custom short-side presets, which run
@@ -646,6 +719,30 @@ mod tests {
     }
 
     #[test]
+    fn open_coalescer_switches_rapid_single_opens_to_convert_list() {
+        let mut c = OpenCoalescer::new(Duration::from_millis(600));
+        let t0 = Instant::now();
+        assert_eq!(c.push(vec!["/영상/a.mp4".into()], t0), Some(OpenTarget::Editor("/영상/a.mp4".into())));
+        assert_eq!(
+            c.push(vec!["/영상/b.mp4".into()], t0 + Duration::from_millis(80)),
+            Some(OpenTarget::ConvertList(vec!["/영상/a.mp4".into(), "/영상/b.mp4".into()]))
+        );
+        assert_eq!(
+            c.push(vec!["/영상/c.mp4".into()], t0 + Duration::from_millis(160)),
+            Some(OpenTarget::ConvertList(vec!["/영상/c.mp4".into()]))
+        );
+        assert_eq!(c.push(vec!["/영상/a.mp4".into()], t0 + Duration::from_millis(200)), None);
+        assert_eq!(
+            c.push(vec!["/영상/d.mp4".into()], t0 + Duration::from_millis(900)),
+            Some(OpenTarget::Editor("/영상/d.mp4".into()))
+        );
+        assert_eq!(
+            c.push(vec!["/영상/e.mp4".into(), "/영상/f.mp4".into()], t0 + Duration::from_millis(1800)),
+            Some(OpenTarget::ConvertList(vec!["/영상/e.mp4".into(), "/영상/f.mp4".into()]))
+        );
+    }
+
+    #[test]
     fn quick_window_gate_never_creates_two_windows_and_reopens_after_close() {
         let mut g = QuickWindowGate::default();
         assert_eq!(g.request_open(), OpenAction::Create);
@@ -828,7 +925,7 @@ mod tests {
         assert_eq!(listed_open, convert::VIDEO_EXTENSIONS, "Open extensions match");
 
         for app_line in [
-            r#"Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "GodseonClip"; Flags: uninsdeletekey"#,
+            r#"Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "Godseon Clip"; Flags: uninsdeletekey"#,
             r#"Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"",0""#,
             r#"Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" ""%1""""#,
         ] {
@@ -863,12 +960,17 @@ mod tests {
         assert_eq!(registry.len(), 3 + 14 * convert::VIDEO_EXTENSIONS.len(), "nothing else in [Registry]");
         assert!(registry.iter().all(|l| l.starts_with("Root: HKCU; ")), "no administrator rights");
         for setting in [
+            "AppName=Godseon Clip",
             "PrivilegesRequired=lowest",
             "ChangesAssociations=yes",
+            r#"Type: files; Name: "{userprograms}\GodseonClip.lnk""#,
+            r#"Name: "{userprograms}\Godseon Clip"; Filename: "{app}\GodseonClip.exe"; Comment: "{cm:ShortcutComment}""#,
             "english.ConvertWith=",
             "korean.ConvertWith=",
             "english.OpenWith=",
             "korean.OpenWith=",
+            "english.ShortcutComment=",
+            "korean.ShortcutComment=",
         ] {
             assert!(iss.lines().any(|l| l.starts_with(setting)), "{setting}");
         }
@@ -885,8 +987,10 @@ mod tests {
         assert_eq!(value("NSMessage"), Some("quickConvert"));
         assert!(include_str!("services.rs").contains("#[unsafe(method(quickConvert:userData:error:))]"));
         let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(value("CFBundleDisplayName"), Some("Godseon Clip"));
+        assert!(plist.contains("<key>MDItemKeywords</key>"));
         assert_eq!(value("NSPortName"), conf["productName"].as_str(), "the bundle's name");
-        assert_eq!(value("default"), Some("Convert with GodseonClip"));
+        assert_eq!(value("default"), Some("Convert with Godseon Clip"));
         let send = plist.split("<key>NSSendFileTypes</key>").nth(1).unwrap().split("</array>").next().unwrap();
         assert!(send.contains("<string>public.movie</string>"));
         assert!(send.contains("<string>com.microsoft.advanced-systems-format</string>"));
@@ -911,10 +1015,10 @@ mod tests {
         assert_eq!(plist.matches("<string>public.movie</string>").count(), 2 + 10, "service + doc types + each declared type");
 
         let files = &conf["bundle"]["macOS"]["files"];
-        for (lang, name) in [("en", "Convert with GodseonClip"), ("ko", "GodseonClip으로 변환")] {
+        for (lang, name) in [("en", "Convert with Godseon Clip"), ("ko", "Godseon Clip으로 변환")] {
             let source = files[format!("Resources/{lang}.lproj/ServicesMenu.strings")].as_str().unwrap();
             let strings = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(source)).unwrap();
-            assert!(strings.contains(&format!("\"Convert with GodseonClip\" = \"{name}\";")), "{lang}: {strings}");
+            assert!(strings.contains(&format!("\"Convert with Godseon Clip\" = \"{name}\";")), "{lang}: {strings}");
         }
     }
 
@@ -936,16 +1040,24 @@ mod tests {
         assert!(assocs.iter().all(|a| a["mimeType"].as_str().is_some_and(|m| !m.is_empty())), "every association has a MIME type");
         assert!(assocs.iter().all(|a| a["rank"].as_str() == Some("Alternate")), "never steals default player on macOS");
 
-        let deb_files = &conf["bundle"]["linux"]["deb"]["files"];
+        let deb = &conf["bundle"]["linux"]["deb"];
+        let main_template = deb["desktopTemplate"].as_str().expect("bundle.linux.deb.desktopTemplate");
+        let main_desktop = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(main_template)).unwrap();
+        assert!(main_desktop.contains("Exec=godseon-clip %F"));
+        assert!(main_desktop.contains("Keywords="));
+        let main_mime = main_desktop.lines().find(|l| l.starts_with("MimeType=")).unwrap();
+
+        let deb_files = &deb["files"];
         let convert_desktop = deb_files["/usr/share/applications/godseon-clip-convert.desktop"].as_str().unwrap();
         let desktop = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(convert_desktop)).unwrap();
         assert!(desktop.contains("Exec=godseon-clip --convert %F"));
         assert!(desktop.contains("NoDisplay=true"));
-        assert!(desktop.contains("Name=Convert with GodseonClip"));
-        assert!(desktop.contains("Name[ko]=GodseonClip으로 변환"));
+        assert!(desktop.contains("Name=Convert with Godseon Clip"));
+        assert!(desktop.contains("Name[ko]=Godseon Clip으로 변환"));
         let mime_line = desktop.lines().find(|l| l.starts_with("MimeType=")).unwrap();
         for a in assocs {
             let m = a["mimeType"].as_str().unwrap();
+            assert!(main_mime.contains(&format!("{m};")), "main .desktop missing MIME {m}");
             assert!(mime_line.contains(&format!("{m};")), "convert .desktop missing MIME {m}");
         }
     }

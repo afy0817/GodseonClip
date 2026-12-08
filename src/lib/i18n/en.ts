@@ -347,13 +347,13 @@ export const en: Messages = {
       macos: {
         brewFirst: "If you don't have Homebrew, install it first.",
         brewLink: "See how on brew.sh",
-        comeBack: "Come back to GodseonClip and press “Search Again”.",
-        note: "An app opened from Finder doesn't know Terminal's PATH, so GodseonClip checks /opt/homebrew/bin (Apple Silicon) and /usr/local/bin (Intel) itself. Hardware encoding is H.265 only; AV1 uses the CPU.",
+        comeBack: "Come back to Godseon Clip and press “Search Again”.",
+        note: "An app opened from Finder doesn't know Terminal's PATH, so Godseon Clip checks /opt/homebrew/bin (Apple Silicon) and /usr/local/bin (Intel) itself. Hardware encoding is H.265 only; AV1 uses the CPU.",
       },
       windows: {
         run: "Run this in PowerShell or Terminal.",
         more: "With Scoop: scoop install ffmpeg; with Chocolatey: choco install ffmpeg",
-        thenLocate: "When it's installed, press “Search Again”. If it's still not found, restart GodseonClip.",
+        thenLocate: "When it's installed, press “Search Again”. If it's still not found, restart Godseon Clip.",
         note: "Hardware encoding (NVENC · QSV · AMF) needs an up-to-date graphics driver. AV1 hardware encoding works only on RTX 40, Intel Arc, Radeon RX 7000 and later GPUs.",
       },
       linux: {
@@ -761,7 +761,7 @@ export const en: Messages = {
     star: "Make this the starred preset",
     unstar: "Unstar this preset",
     starred: (name) => `★ ${name}`,
-    starNote: (name) => `★ “${name}” — shared by Editor and Batch convert. Used for immediate conversion from Open With and “Convert with GodseonClip”.`,
+    starNote: (name) => `★ “${name}” — shared by Editor and Batch convert. Used for immediate conversion from Open With and “Convert with Godseon Clip”.`,
     noStarNote: "Editor and Batch convert share the same presets. Star one (★) to convert videos immediately from right-click or Open With.",
     listed: (n) => (n === 1 ? "Added the opened file to the list." : `Added the ${n} opened files to the list.`),
     listedWhy:
@@ -770,8 +770,8 @@ export const en: Messages = {
   },
   update: {
     label: "App updates",
-    current: (v) => `GodseonClip ${v}`,
-    latest: (v) => `GodseonClip ${v} — up to date`,
+    current: (v) => `Godseon Clip ${v}`,
+    latest: (v) => `Godseon Clip ${v} — up to date`,
     available: (v) => `New version ${v}`,
     published: (current, date) => (date ? `You have ${current} · released ${date}` : `You have ${current}`),
     checking: "Checking for a new version…",
@@ -787,7 +787,7 @@ export const en: Messages = {
     auto: "Check for a new version at start",
     autoHelp: "When the app starts it asks GitHub once for the latest release. No video or usage information is sent.",
     downloadHelp: "Download opens this OS's installer (on Linux, the release page) in your browser. Installing it keeps your settings and presets.",
-    noticeTitle: (v) => `New version GodseonClip ${v}`,
+    noticeTitle: (v) => `New version Godseon Clip ${v}`,
     close: "Close",
     settingsDot: "A new version is available",
   },
@@ -817,7 +817,7 @@ export const en: Messages = {
     cancel: "Cancel",
     reveal: "Show in Folder",
     toList: "Open in Batch convert",
-    openApp: "Open GodseonClip",
+    openApp: "Open Godseon Clip",
     close: "Close",
     ok: "OK",
   },
@@ -924,7 +924,7 @@ export const en: Messages = {
     browseTitle: "Choose the ffmpeg program",
     eyebrow: "Settings · first run",
     title: "FFmpeg Settings",
-    intro: "GodseonClip processes video with FFmpeg. It isn't included in the app, so install it once. FFmpeg is free.",
+    intro: "Godseon Clip processes video with FFmpeg. It isn't included in the app, so install it once. FFmpeg is free.",
     language: {
       system: "System",
       note: "Changes at once and is kept for the next start. Windows the OS draws, like file dialogs, follow the OS language.",
@@ -952,7 +952,7 @@ export const en: Messages = {
     why: "Why isn't it included in the app?",
     whyLabel: "Why FFmpeg isn't included",
     whyText:
-      "FFmpeg's H.265 encoder (x265) comes with the GPL license and patent terms. With an FFmpeg you installed yourself, GodseonClip doesn't distribute the encoder, which keeps things simple, and FFmpeg is updated separately by your OS's package manager. AV1 is a codec made to be royalty-free.",
+      "FFmpeg's H.265 encoder (x265) comes with the GPL license and patent terms. With an FFmpeg you installed yourself, Godseon Clip doesn't distribute the encoder, which keeps things simple, and FFmpeg is updated separately by your OS's package manager. AV1 is a codec made to be royalty-free.",
     diag: "Diagnostics",
     diagText:
       "The technical check screen — encoder test table, opening files · preview playback · proxy · thumbnails · waveform, lossless trim, copy results. Use it to check a new OS or computer.",

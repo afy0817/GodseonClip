@@ -28,9 +28,9 @@
 
 [Setup]
 AppId={{EEDFCF4F-6B35-4CE9-9A4B-714E33397E65}
-AppName=GodseonClip
+AppName=Godseon Clip
 AppVersion={#AppVersion}
-AppVerName=GodseonClip {#AppVersion}
+AppVerName=Godseon Clip {#AppVersion}
 AppPublisher=afy0817
 AppPublisherURL=https://github.com/afy0817/GodseonClip
 AppSupportURL=https://github.com/afy0817/GodseonClip/issues
@@ -44,7 +44,7 @@ OutputDir=..\..\release
 OutputBaseFilename=GodseonClip-{#AppVersion}-windows-setup
 SetupIconFile=..\..\src-tauri\icons\icon.ico
 UninstallDisplayIcon={app}\GodseonClip.exe
-UninstallDisplayName=GodseonClip
+UninstallDisplayName=Godseon Clip
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -53,11 +53,11 @@ ChangesAssociations=yes
 ; 설치 파일 · 제거 프로그램의 버전 정보 (코드 서명이 제품 이름 · 버전을 확인한다)
 VersionInfoVersion={#AppNumVersion}
 VersionInfoTextVersion={#AppNumVersion}
-VersionInfoProductName=GodseonClip
+VersionInfoProductName=Godseon Clip
 VersionInfoProductVersion={#AppNumVersion}
 VersionInfoProductTextVersion={#AppNumVersion}
 VersionInfoCompany=afy0817
-VersionInfoDescription=GodseonClip Setup
+VersionInfoDescription=Godseon Clip Setup
 VersionInfoCopyright=Copyright (c) 2026 afy0817. MIT License.
 #ifdef SignUninstaller
 SignedUninstaller=yes
@@ -71,25 +71,30 @@ Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
-english.WebView2Failed=GodseonClip needs the Microsoft Edge WebView2 Runtime, but it could not be installed automatically. Install it from https://developer.microsoft.com/microsoft-edge/webview2/ and start GodseonClip again.
-english.ConvertWith=Convert with GodseonClip
-english.OpenWith=Open in GodseonClip
+english.WebView2Failed=Godseon Clip needs the Microsoft Edge WebView2 Runtime, but it could not be installed automatically. Install it from https://developer.microsoft.com/microsoft-edge/webview2/ and start Godseon Clip again.
+english.ConvertWith=Convert with Godseon Clip
+english.OpenWith=Open in Godseon Clip
+english.ShortcutComment=Video trim, cut, effects and H.264/H.265/AV1/WebM/GIF converter (GodseonClip)
 #ifexist AddBackslash(CompilerPath) + "Languages\Korean.isl"
-korean.ConvertWith=GodseonClip으로 변환
-korean.OpenWith=GodseonClip에서 열기
-korean.WebView2Failed=GodseonClip을 실행하려면 Microsoft Edge WebView2 런타임이 필요한데 자동으로 설치하지 못했습니다. https://developer.microsoft.com/microsoft-edge/webview2/ 에서 설치한 뒤 GodseonClip을 다시 실행하세요.
+korean.ConvertWith=Godseon Clip으로 변환
+korean.OpenWith=Godseon Clip에서 열기
+korean.ShortcutComment=영상 자르기 · 구간 제거 · 화면 효과 · H.264/H.265/AV1/WebM/GIF 변환기 (GodseonClip)
+korean.WebView2Failed=Godseon Clip을 실행하려면 Microsoft Edge WebView2 런타임이 필요한데 자동으로 설치하지 못했습니다. https://developer.microsoft.com/microsoft-edge/webview2/ 에서 설치한 뒤 Godseon Clip을 다시 실행하세요.
 #endif
 
 [Files]
 Source: "..\..\build\windows\GodseonClip.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\build\windows\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 
+[InstallDelete]
+Type: files; Name: "{userprograms}\GodseonClip.lnk"
+
 [Icons]
-Name: "{userprograms}\GodseonClip"; Filename: "{app}\GodseonClip.exe"
+Name: "{userprograms}\Godseon Clip"; Filename: "{app}\GodseonClip.exe"; Comment: "{cm:ShortcutComment}"
 
 [Registry]
-; 우클릭 → GodseonClip으로 변환 / GodseonClip에서 열기 + 연결 프로그램(다음으로 열기). 모두 HKCU, 제거할 때 지운다
-Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "GodseonClip"; Flags: uninsdeletekey
+; 우클릭 → Godseon Clip으로 변환 / Godseon Clip에서 열기 + 연결 프로그램(다음으로 열기). 모두 HKCU, 제거할 때 지운다
+Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "Godseon Clip"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" ""%1"""
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mp4"; Flags: uninsdeletekeyifempty
@@ -416,7 +421,7 @@ Root: HKCU; Subkey: "Software\Classes\.divx\OpenWithList"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\.divx\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey
 
 [Run]
-Filename: "{app}\GodseonClip.exe"; Description: "{cm:LaunchProgram,GodseonClip}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\GodseonClip.exe"; Description: "{cm:LaunchProgram,Godseon Clip}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 // WebView2 런타임 (Tauri 화면이 쓰는 Edge 엔진). 컴퓨터 전체 설치는 HKLM 의 WOW6432Node, 사용자 설치는 HKCU 에 pv(버전)가 있다

@@ -31,7 +31,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 
 /// What the queue shows about an item: the editor's export or one file of a 일괄 변환.
@@ -635,14 +635,20 @@ fn open_in_main(app: &AppHandle, paths: Vec<String>) {
         return;
     }
     let state = app.state::<AppState>();
-    if quick::can_open_in_editor(&paths) {
-        *state.quick_opened.lock().unwrap() = Some(paths[0].clone());
-        show_main(app);
-        let _ = app.emit("quick-open", ());
-    } else {
-        state.quick_listed.lock().unwrap().extend(paths);
-        show_main(app);
-        let _ = app.emit("quick-list", ());
+    let target = app.state::<Mutex<quick::OpenCoalescer>>().lock().unwrap().push(paths, Instant::now());
+    match target {
+        Some(quick::OpenTarget::Editor(path)) => {
+            *state.quick_opened.lock().unwrap() = Some(path);
+            show_main(app);
+            let _ = app.emit("quick-open", ());
+        }
+        Some(quick::OpenTarget::ConvertList(list)) => {
+            *state.quick_opened.lock().unwrap() = None;
+            state.quick_listed.lock().unwrap().extend(list);
+            show_main(app);
+            let _ = app.emit("quick-list", ());
+        }
+        None => show_main(app),
     }
 }
 
@@ -1126,7 +1132,8 @@ pub fn run() {
     // External files passed on the command line (Windows / Linux Open With or right-click).
     let inbox = quick::Inbox::default();
     let mut main_gate = quick::MainGate::default();
-    let mut initial_open: Vec<String> = Vec::new();
+    let mut open_coalescer = quick::OpenCoalescer::default();
+    let mut initial_target: Option<quick::OpenTarget> = None;
     if let Some(req) = quick::launch_from_args(std::env::args_os(), &std::env::current_dir().unwrap_or_default()) {
         match req.mode {
             quick::LaunchMode::Convert => {
@@ -1140,7 +1147,7 @@ pub fn run() {
                 }
             }
             quick::LaunchMode::Open => {
-                initial_open = req.paths;
+                initial_target = open_coalescer.push(req.paths, Instant::now());
             }
         }
     }
@@ -1158,6 +1165,7 @@ pub fn run() {
         .manage(inbox)
         .manage(Mutex::new(main_gate))
         .manage(Mutex::new(quick::QuickWindowGate::default()))
+        .manage(Mutex::new(open_coalescer))
         .setup(move |app| {
             let handle = app.handle().clone();
             let saved = settings_file(&handle).map(|f| settings::load(&f).settings).unwrap_or_default();
@@ -1176,12 +1184,10 @@ pub fn run() {
             estimate::clean(&estimate_dir);
             let events = handle.clone();
             let estimates = estimate::Estimator::new(jobs.clone(), estimate_dir.clone(), move |e| emit_estimate_event(&events, e));
-            let (quick_opened, quick_listed) = if initial_open.is_empty() {
-                (None, Vec::new())
-            } else if quick::can_open_in_editor(&initial_open) {
-                (Some(initial_open[0].clone()), Vec::new())
-            } else {
-                (None, initial_open)
+            let (quick_opened, quick_listed) = match initial_target {
+                Some(quick::OpenTarget::Editor(path)) => (Some(path), Vec::new()),
+                Some(quick::OpenTarget::ConvertList(list)) => (None, list),
+                None => (None, Vec::new()),
             };
             app.manage(AppState {
                 ffmpeg: Mutex::default(),

@@ -128,7 +128,8 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           mkdir -p release
-          cp "src-tauri/target/universal-apple-darwin/release/bundle/dmg/GodseonClip_${VERSION}_universal.dmg" "release/GodseonClip-${VERSION}-macos-universal.dmg"
+          DMG_SRC="$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -n 1)"
+          cp "$DMG_SRC" "release/GodseonClip-${VERSION}-macos-universal.dmg"
       - uses: actions/upload-artifact@v7
         with:
           name: release-macos
@@ -311,7 +312,7 @@ jobs:
         run: sed -e "s|__VERSION__|${GITHUB_REF_NAME#v}|g" -e "s|__REPO__|${GITHUB_REPOSITORY}|g" .github/release-notes.md > "$RUNNER_TEMP/notes.md"
       - uses: softprops/action-gh-release@v3
         with:
-          name: GodseonClip ${{ github.ref_name }}
+          name: Godseon Clip ${{ github.ref_name }}
           body_path: ${{ runner.temp }}/notes.md
           files: release/*
           fail_on_unmatched_files: true

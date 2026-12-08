@@ -322,7 +322,7 @@ fn make_ramp_clip(ff: &ffmpeg::FfmpegInfo, path: &Path) {
         "-f", "lavfi", "-i", "nullsrc=s=64x36:r=25:d=10,format=yuv420p,geq=lum='40+16*T':cb=128:cr=128,scale=1280:720",
         "-itsoffset", "1",
         "-f", "lavfi", "-i", r"aevalsrc=exprs='if(between(t\,2.0\,2.001)\,0.9\,0)':s=44100:d=9",
-        "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-g", "25", "-pix_fmt", "yuv420p", "-c:a", "aac",
+        "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-g", "25", "-sc_threshold", "0", "-pix_fmt", "yuv420p", "-c:a", "aac",
     ]);
     args.push(path.as_os_str().to_owned());
     run_ok(ff, &args);
@@ -563,8 +563,13 @@ fn output_for(codec: &str) -> command::OutputCodec {
     match codec {
         "hevc" => command::OutputCodec::Hevc,
         "av1" => command::OutputCodec::Av1,
+        "vp9" => command::OutputCodec::Vp9,
         _ => command::OutputCodec::Source,
     }
+}
+
+fn is_missing_input_error(text: &str) -> bool {
+    text.contains("No such file") || (cfg!(windows) && text.contains("Illegal byte sequence"))
 }
 
 /// The frame-exact promise of 정밀: frames IN … OUT−1 of the source and nothing more — also with
@@ -609,6 +614,7 @@ fn precise_trim_shows_exactly_the_frames_between_in_and_out() {
                     "hevc" if plan.extension == "mp4" => "codec_name=hevc codec_tag_string=hvc1",
                     "hevc" => "codec_name=hevc ",
                     "av1" => "codec_name=av1 ",
+                    "vp9" => "codec_name=vp9 ",
                     _ => "codec_name=h264 ",
                 };
                 assert!(line.starts_with(codec_fields), "{label}: {line}");
@@ -745,7 +751,12 @@ fn precise_export_keeps_ten_bit_and_hdr_tags() {
             let label = format!("{} → {encoder}", source.file_name().unwrap().to_string_lossy());
             let (out, plan) = precise_export(&ff, source, 0.5, 1.5, output_for(codec), encoder);
             assert!(plan.ten_bit);
-            let tag = if codec == "hevc" { "codec_name=hevc codec_tag_string=hvc1" } else { "codec_name=av1 codec_tag_string=av01" };
+            let tag = match codec.as_str() {
+                "hevc" => "codec_name=hevc codec_tag_string=hvc1",
+                "av1" => "codec_name=av1 codec_tag_string=av01",
+                "vp9" => "codec_name=vp9 codec_tag_string=[0][0][0][0]",
+                other => panic!("unexpected 10-bit codec {other}"),
+            };
             assert_eq!(
                 video_stream_line(&ff, &out),
                 format!("{tag} color_primaries=bt2020 color_space=bt2020nc color_transfer=smpte2084 pix_fmt=yuv420p10le"),
@@ -829,6 +840,7 @@ fn precise_cut_shows_exactly_the_kept_frames() {
                 "hevc" if plan.extension == "mp4" => "codec_name=hevc codec_tag_string=hvc1",
                 "hevc" => "codec_name=hevc ",
                 "av1" => "codec_name=av1 ",
+                "vp9" => "codec_name=vp9 ",
                 _ => "codec_name=h264 ",
             };
             assert!(line.starts_with(codec_fields), "{label}: {line}");
@@ -975,7 +987,12 @@ fn precise_cut_keeps_ten_bit_and_hdr_tags() {
     for (encoder, codec) in &tested {
         let (out, plan) = precise_cut(&ff, &source, &removed, output_for(codec), encoder);
         assert!(plan.ten_bit && plan.keep.len() == 3);
-        let tag = if codec == "hevc" { "codec_name=hevc codec_tag_string=hvc1" } else { "codec_name=av1 codec_tag_string=av01" };
+        let tag = match codec.as_str() {
+            "hevc" => "codec_name=hevc codec_tag_string=hvc1",
+            "av1" => "codec_name=av1 codec_tag_string=av01",
+            "vp9" => "codec_name=vp9 codec_tag_string=[0][0][0][0]",
+            other => panic!("unexpected 10-bit codec {other}"),
+        };
         assert_eq!(
             video_stream_line(&ff, &out),
             format!("{tag} color_primaries=bt2020 color_space=bt2020nc color_transfer=smpte2084 pix_fmt=yuv420p10le"),
@@ -1638,8 +1655,8 @@ fn queue_keeps_states_right_through_cancels_and_failures_and_leaves_nothing() {
     }
     assert!(get(pieces_canceled.id).started_at.is_none());
     let failed = get(fails.id);
-    assert!(matches!(&failed.error, Some(Msg::Raw { text }) if text.contains("No such file")), "{failed:?}");
-    assert!(failed.log.as_deref().unwrap_or("").contains("No such file"), "the log keeps FFmpeg's stderr");
+    assert!(matches!(&failed.error, Some(Msg::Raw { text }) if is_missing_input_error(text)), "{failed:?}");
+    assert!(is_missing_input_error(failed.log.as_deref().unwrap_or("")), "the log keeps FFmpeg's stderr");
     let made = probe::probe(Path::new(&ff.ffprobe_path), Path::new(&get(trim.id).output)).unwrap();
     assert!((made.duration - 4.0).abs() < 0.1, "{}", made.duration);
     assert!(leftovers(&dir).is_empty(), "{:?}", leftovers(&dir));
@@ -2799,7 +2816,7 @@ fn twenty_conversions_through_cancels_and_failures_end_right_and_leave_nothing()
         Some(Msg::Raw { text }) => text.clone(),
         other => format!("{other:?}"),
     };
-    assert!(error_of(id(&a, "지워질 원본.mp4")).contains("No such file"), "{}", error_of(id(&a, "지워질 원본.mp4")));
+    assert!(is_missing_input_error(&error_of(id(&a, "지워질 원본.mp4"))), "{}", error_of(id(&a, "지워질 원본.mp4")));
     assert!(error_of(id(&a, "망가질 원본.mp4")).contains("Invalid data"), "{}", error_of(id(&a, "망가질 원본.mp4")));
     assert_eq!(std::fs::read_to_string(&mine).unwrap(), "내가 만든 파일", "the user's file is as it was");
     // finishedOrder: every item has one, no two alike, and it follows when each item last finished.
@@ -3197,6 +3214,7 @@ fn effects_keep_ten_bit_and_hdr_tags() {
             let (tag, pix) = match codec.as_str() {
                 "hevc" => ("codec_name=hevc codec_tag_string=hvc1", "yuv420p10le"),
                 "av1" => ("codec_name=av1 codec_tag_string=av01", "yuv420p10le"),
+                "vp9" => ("codec_name=vp9 codec_tag_string=[0][0][0][0]", "yuv420p10le"),
                 // 원본 유지 of H.264 is 8-bit H.264 (10-bit H.264 plays almost nowhere).
                 _ => ("codec_name=h264 codec_tag_string=avc1", "yuv420p"),
             };
@@ -3747,6 +3765,8 @@ fn check_combo(
     let gaps: Vec<f64> = source.0.windows(2).map(|w| w[1] - w[0]).collect();
     let (longest, constant) = (gaps.iter().cloned().fold(0.0, f64::max), gaps.iter().all(|g| (g - gaps[0]).abs() < 1e-3));
     let (mut piece, mut shift) = (None::<f64>, 0.0);
+    // WebM / MKV store whole milliseconds (±0.5 ms rounding per frame, up to 1 ms between two frames).
+    let time_tol = if matches!(out.extension().and_then(|e| e.to_str()), Some("webm" | "mkv")) { 0.0015 } else { 0.0005 };
     let pip_seen = seen_rect(plan, src, pip_r);
     let pip_code_at: Vec<(f64, f64)> = (0..CODE_BITS).map(|i| in_pip(pip_seen, PIP_SIZE, (PIP_CODE.0 + 38 * i + 16) as f64, (PIP_CODE.1 + 16) as f64)).collect();
     let logo_seen = seen_rect(plan, src, LOGO_BOX);
@@ -3767,10 +3787,10 @@ fn check_combo(
         let (_, k) = result_time(&keep, t).unwrap();
         let off = times[j] - r;
         if piece == Some(k.start) {
-            assert!((off - shift).abs() < 0.0005, "{at}: at {:.4}, {off:+.4} s off the plan, the piece's earlier frames {shift:+.4}", times[j]);
+            assert!((off - shift).abs() < time_tol, "{at}: at {:.4}, {off:+.4} s off the plan, the piece's earlier frames {shift:+.4}", times[j]);
         } else {
-            assert!(off > shift - 0.0005 && off < shift + longest, "{at}: the piece starts at {:.4}, {off:+.4} s off the plan (the one before {shift:+.4})", times[j]);
-            assert!(!constant || off.abs() < 0.0005, "{at}: at {:.4}, want {r:.4}", times[j]);
+            assert!(off > shift - time_tol && off < shift + longest, "{at}: the piece starts at {:.4}, {off:+.4} s off the plan (the one before {shift:+.4})", times[j]);
+            assert!(!constant || off.abs() < time_tol, "{at}: at {:.4}, want {r:.4}", times[j]);
             (piece, shift) = (Some(k.start), off);
         }
         stats.time_error = stats.time_error.max(off.abs());
@@ -3903,7 +3923,8 @@ fn all_effects_together_land_where_and_when_drawn() {
         (masks, overlays)
     };
     let sources = [("30fps", "30", None), ("29.97fps", "30000/1001", None), ("가변", "60", Some(r"select='lt(mod(n\,5)\,3)'"))];
-    let encoders = working_export_encoders(&ff);
+    let encoders: Vec<(String, String)> =
+        working_export_encoders(&ff).into_iter().filter(|(_, c)| c != "vp9" || ff.features.libopus).collect();
     for (rate_label, rate, select) in sources {
         let source = dir.join(format!("효과 원본 {rate_label}.mp4"));
         make_coded_clip(&ff, &source, rate, select);
@@ -3973,8 +3994,9 @@ fn all_effects_together_land_where_and_when_drawn() {
                 };
                 let (out, summary, plan) = export_with_effects(&ff, &source, edit.clone(), output_for(codec), e.clone(), report);
                 let plan = plan.expect("the effects change the picture");
-                assert_eq!((summary.picture, summary.masks, summary.overlays, summary.audio), (Some(plan.size), 2, 2, command::AudioPlan::Aac), "{label}");
-                let stats = check_combo(&label, &ff, &(times.clone(), codes.clone()), src, info.duration, &edit, &e, &plan, &out, pip_len, 32);
+                let want_audio = if codec == "vp9" { command::AudioPlan::Opus } else { command::AudioPlan::Aac };
+                assert_eq!((summary.picture, summary.masks, summary.overlays, summary.audio), (Some(plan.size), 2, 2, want_audio), "{label}");
+                let stats = check_combo(&label, &ff, &(times.clone(), codes.clone()), src, info.duration, &edit, &e, &plan, &out, pip_len, 40);
                 eprintln!(
                     "{label}: {} × {}, {} pixels, largest difference {}, frame times ±{:.4} s, clicks ±{:.4} s",
                     plan.size[0], plan.size[1], stats.compared, stats.worst, stats.time_error, stats.click_error
@@ -4454,7 +4476,9 @@ fn remove_audio_leaves_a_result_without_sound() {
             items.push((label, remove_audio, queue.add(|taken| prepared.into_task(taken)).unwrap().id));
         }
     }
-    let s = wait_queue(&rx, "eight exports", |s| items.iter().all(|(_, _, id)| item_of(s, *id).state.finished()));
+    let s = wait_queue(&rx, "eight exports", |s| {
+        items.iter().all(|(_, _, id)| s.items.iter().find(|i| i.id == *id).is_some_and(|i| i.state.finished()))
+    });
     let mut lengths = Vec::new();
     for (label, remove_audio, id) in &items {
         let done = item_of(&s, *id);

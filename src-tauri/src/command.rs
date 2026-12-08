@@ -967,6 +967,17 @@ pub fn quality_values(encoder: &str) -> Option<[u32; 3]> {
     })
 }
 
+/// Intel Quick Sync shifts variable-rate PTS on B-frames (measured on FFmpeg 9.1 / oneVPL: +16.7 ms
+/// on 60 fps VFR gaps). Disabling B-frames only when keeping a variable frame rate preserves exact
+/// timestamps without hurting CFR compression.
+fn qsv_vfr_args(encoder: &str, video: &VideoStream, fps: Option<f64>) -> Vec<OsString> {
+    if encoder == "hevc_qsv" && video.vfr_suspect && fps.is_none() {
+        vec!["-bf".into(), "0".into()]
+    } else {
+        Vec::new()
+    }
+}
+
 /// `-c:v` and the quality, pixel format and profile options of one encoder (canvas 03 · 3.3).
 /// Output is always 4:2:0, in 10 bits when `ten_bit` (H.265 Main 10, AV1 10-bit).
 pub fn video_encoder_args(encoder: &str, quality: Quality, ten_bit: bool) -> Result<Vec<OsString>, Msg> {
@@ -1389,6 +1400,7 @@ pub fn precise_trim_args(
         }
     }
     a.extend(video_encoder_args(encoder, quality, plan.ten_bit)?);
+    a.extend(qsv_vfr_args(encoder, video, plan.finish.fps));
     let mp4 = is_mp4_family(output);
     if plan.codec == VideoCodec::Hevc && mp4 {
         a.extend(["-tag:v".into(), "hvc1".into()]);
@@ -1568,6 +1580,7 @@ pub fn precise_cut_args(
         a.extend(["-map".into(), format!("[{}{k}]", if post_audio { "ao" } else { "a" }).into()]);
     }
     a.extend(video_encoder_args(encoder, quality, plan.ten_bit)?);
+    a.extend(qsv_vfr_args(encoder, video, plan.finish.fps));
     let mp4 = is_mp4_family(output);
     if plan.codec == VideoCodec::Hevc && mp4 {
         a.extend(["-tag:v".into(), "hvc1".into()]);
@@ -2052,6 +2065,7 @@ fn convert_args_over(
         a.extend(["-map".into(), "0:a?".into()]);
     }
     a.extend(video_encoder_args(encoder, quality, plan.ten_bit)?);
+    a.extend(qsv_vfr_args(encoder, video, plan.fps));
     let mp4 = plan.container.mp4_family();
     if plan.codec == VideoCodec::Hevc && mp4 {
         a.extend(["-tag:v".into(), "hvc1".into()]);
@@ -3026,6 +3040,16 @@ mod tests {
             "-c:v hevc_amf -rc cqp -qp_i 29 -qp_p 31 -pix_fmt nv12"
         );
         assert!(quality_values("hevc_vaapi").is_none() && video_encoder_args_at("hevc_vaapi", 24, false).is_err());
+    }
+
+    #[test]
+    fn qsv_disables_b_frames_on_vfr_without_fps_cap() {
+        let mut v = media("mp4", 0).video.unwrap();
+        assert!(qsv_vfr_args("hevc_qsv", &v, None).is_empty());
+        v.vfr_suspect = true;
+        assert_eq!(strs(&qsv_vfr_args("hevc_qsv", &v, None)), ["-bf", "0"]);
+        assert!(qsv_vfr_args("hevc_qsv", &v, Some(30.0)).is_empty());
+        assert!(qsv_vfr_args("libx265", &v, None).is_empty());
     }
 
     #[test]

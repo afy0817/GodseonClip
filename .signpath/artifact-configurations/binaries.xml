@@ -6,10 +6,10 @@
     <parameter name="version" required="true" />
   </parameters>
   <zip-file>
-    <pe-file path="GodseonClip.exe" product-name="GodseonClip" product-version="${version}">
+    <pe-file path="GodseonClip.exe" product-name="Godseon Clip" product-version="${version}">
       <authenticode-sign />
     </pe-file>
-    <pe-file path="uninstaller.exe" product-name="GodseonClip" product-version="${version}">
+    <pe-file path="uninstaller.exe" product-name="Godseon Clip" product-version="${version}">
       <authenticode-sign />
     </pe-file>
   </zip-file>
