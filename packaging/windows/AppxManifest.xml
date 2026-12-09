@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap5 com desktop4 desktop5 rescap">
+
+  <Identity
+    Name="__IDENTITY_NAME__"
+    Publisher="__PUBLISHER__"
+    Version="__VERSION__"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>Godseon Clip</DisplayName>
+    <PublisherDisplayName>__PUBLISHER_DISPLAY_NAME__</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="ko-KR" />
+    <Resource Language="en-US" />
+  </Resources>
+
+  <Applications>
+    <Application
+      Id="GodseonClip"
+      Executable="GodseonClip.exe"
+      EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Godseon Clip"
+        Description="Video trim, cut, effects and H.264/H.265/AV1/WebM/GIF converter"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile
+          Wide310x150Logo="Assets\Wide310x150Logo.png"
+          Square71x71Logo="Assets\Square71x71Logo.png"
+          Square310x310Logo="Assets\Square310x310Logo.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="godseonclip-video">
+            <uap:DisplayName>Video File</uap:DisplayName>
+            <uap:Logo>Assets\Square44x44Logo.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.mp4</uap:FileType>
+              <uap:FileType>.m4v</uap:FileType>
+              <uap:FileType>.mov</uap:FileType>
+              <uap:FileType>.mkv</uap:FileType>
+              <uap:FileType>.webm</uap:FileType>
+              <uap:FileType>.avi</uap:FileType>
+              <uap:FileType>.wmv</uap:FileType>
+              <uap:FileType>.asf</uap:FileType>
+              <uap:FileType>.flv</uap:FileType>
+              <uap:FileType>.f4v</uap:FileType>
+              <uap:FileType>.ts</uap:FileType>
+              <uap:FileType>.m2ts</uap:FileType>
+              <uap:FileType>.mts</uap:FileType>
+              <uap:FileType>.m2t</uap:FileType>
+              <uap:FileType>.mpg</uap:FileType>
+              <uap:FileType>.mpeg</uap:FileType>
+              <uap:FileType>.vob</uap:FileType>
+              <uap:FileType>.3gp</uap:FileType>
+              <uap:FileType>.3g2</uap:FileType>
+              <uap:FileType>.ogv</uap:FileType>
+              <uap:FileType>.mxf</uap:FileType>
+              <uap:FileType>.dv</uap:FileType>
+              <uap:FileType>.divx</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:SurrogateServer DisplayName="Godseon Clip Shell Extension">
+              <com:Class Id="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" Path="godseon_clip_shell_ext.dll" ThreadingModel="STA" />
+            </com:SurrogateServer>
+          </com:ComServer>
+        </com:Extension>
+
+        <desktop4:Extension Category="windows.fileExplorerContextMenus">
+          <desktop4:FileExplorerContextMenus>
+            <desktop5:ItemType Type=".mp4"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".m4v"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".mov"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".mkv"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".webm"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".avi"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".wmv"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".asf"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".flv"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".f4v"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".ts"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".m2ts"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".mts"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".m2t"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".mpg"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".mpeg"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".vob"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".3gp"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".3g2"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".ogv"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".mxf"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".dv"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type=".divx"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+            <desktop5:ItemType Type="Directory"><desktop5:Verb Id="GodseonClipMenu" Clsid="9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12" /></desktop5:ItemType>
+          </desktop4:FileExplorerContextMenus>
+        </desktop4:Extension>
+
+        <uap5:Extension Category="windows.appExecutionAlias">
+          <uap5:AppExecutionAlias>
+            <uap5:ExecutionAlias Alias="GodseonClip.exe" />
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

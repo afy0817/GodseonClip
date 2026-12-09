@@ -147,16 +147,39 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| Msg::raw(e.to_string()))
 }
 
+#[cfg(target_os = "windows")]
+fn is_packaged_windows_app() -> bool {
+    const APPMODEL_ERROR_NO_PACKAGE: i32 = 15700;
+    const ERROR_INSUFFICIENT_BUFFER: i32 = 122;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentPackageFullName(package_full_name_length: *mut u32, package_full_name: *mut u16) -> i32;
+    }
+    let mut len: u32 = 0;
+    let rc = unsafe { GetCurrentPackageFullName(&mut len, std::ptr::null_mut()) };
+    rc != APPMODEL_ERROR_NO_PACKAGE && (rc == 0 || rc == ERROR_INSUFFICIENT_BUFFER)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn is_packaged_windows_app() -> bool {
+    false
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PlatformInfo {
     os: String,
     arch: String,
+    managed_by_store: bool,
 }
 
 #[tauri::command]
 fn platform_info() -> PlatformInfo {
-    PlatformInfo { os: std::env::consts::OS.into(), arch: std::env::consts::ARCH.into() }
+    PlatformInfo {
+        os: std::env::consts::OS.into(),
+        arch: std::env::consts::ARCH.into(),
+        managed_by_store: is_packaged_windows_app(),
+    }
 }
 
 /// The language at start (before the first screen) and for the settings screen.

@@ -159,6 +159,8 @@ export interface UpdateSettings {
 export interface PlatformInfo {
   os: string; // "macos" | "windows" | "linux"
   arch: string;
+  /** True when running as a Windows MSIX / Microsoft Store packaged app. */
+  managedByStore: boolean;
 }
 
 export interface Features {

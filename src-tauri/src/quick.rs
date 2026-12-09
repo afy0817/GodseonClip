@@ -903,81 +903,44 @@ mod tests {
         assert_eq!(skipped(&p, &audio_only), None);
     }
 
-    /// Windows installer: right-click Convert + Open + Open With (Applications + OpenWithList), all
-    /// under HKCU covering every extension in `convert::VIDEO_EXTENSIONS`, removed on uninstall.
+    /// Windows MSIX manifest: FileTypeAssociation + Explorer IExplorerCommand COM context menu
+    /// covering every extension in `convert::VIDEO_EXTENSIONS` plus `Directory`.
     #[test]
-    fn the_installer_menu_covers_the_video_extensions() {
-        let iss = include_str!("../../packaging/windows/GodseonClip.iss").replace("\r\n", "\n");
-        let base = r#"Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\."#;
-        let listed_convert: Vec<&str> = iss
+    fn the_msix_manifest_covers_the_video_extensions() {
+        let xml = include_str!("../../packaging/windows/AppxManifest.xml").replace("\r\n", "\n");
+        let shell_logic = include_str!("../shell-ext/src/logic.rs");
+        let clsid = "9f6c2b54-4c9e-4b8a-9e6d-1a5c8d3e4f12";
+
+        let fta_exts: Vec<&str> = xml
             .lines()
-            .filter_map(|l| l.strip_prefix(base))
-            .filter_map(|rest| rest.split_once(r#"\shell\GodseonClip.Convert\command""#))
+            .filter_map(|l| l.trim().strip_prefix("<uap:FileType>."))
+            .filter_map(|r| r.strip_suffix("</uap:FileType>"))
+            .collect();
+        assert_eq!(fta_exts, convert::VIDEO_EXTENSIONS, "MSIX FileTypeAssociation extensions match");
+
+        let menu_exts: Vec<&str> = xml
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix(r#"<desktop5:ItemType Type="."#))
+            .filter_map(|r| r.split_once('"'))
             .map(|(ext, _)| ext)
             .collect();
-        assert_eq!(listed_convert, convert::VIDEO_EXTENSIONS, "Convert extensions match");
-        let listed_open: Vec<&str> = iss
-            .lines()
-            .filter_map(|l| l.strip_prefix(base))
-            .filter_map(|rest| rest.split_once(r#"\shell\GodseonClip.Open\command""#))
-            .map(|(ext, _)| ext)
-            .collect();
-        assert_eq!(listed_open, convert::VIDEO_EXTENSIONS, "Open extensions match");
+        assert_eq!(menu_exts, convert::VIDEO_EXTENSIONS, "MSIX Explorer context menu extensions match");
 
-        for app_line in [
-            r#"Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "Godseon Clip"; Flags: uninsdeletekey"#,
-            r#"Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "{cm:ShortcutComment}""#,
-            r#"Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"",0""#,
-            r#"Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonClip.exe"" ""%1""""#,
-            r#"Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\GodseonClip.exe"; ValueType: string; ValueName: ""; ValueData: "{app}\GodseonClip.exe"; Flags: uninsdeletekey"#,
-            r#"Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\GodseonClip.exe"; ValueType: string; ValueName: "Path"; ValueData: "{app}""#,
-        ] {
-            assert!(iss.lines().any(|l| l == app_line), "missing: {app_line}");
-        }
-
+        assert!(
+            xml.contains(&format!(r#"<desktop5:ItemType Type="Directory"><desktop5:Verb Id="GodseonClipMenu" Clsid="{clsid}" /></desktop5:ItemType>"#)),
+            "Directory context menu entry missing"
+        );
+        assert!(
+            xml.contains(&format!(r#"<com:Class Id="{clsid}" Path="godseon_clip_shell_ext.dll" ThreadingModel="STA" />"#)),
+            "COM SurrogateServer class missing"
+        );
+        assert!(shell_logic.contains(clsid), "shell-ext CLSID matches manifest");
+        assert!(shell_logic.contains(CONVERT_FLAG) && shell_logic.contains(OPEN_FLAG), "shell-ext flags match");
         for ext in convert::VIDEO_EXTENSIONS {
-            let key = format!(r"Software\Classes\SystemFileAssociations\.{ext}");
-            let convert_verb = format!(r"{key}\shell\GodseonClip.Convert");
-            let open_verb = format!(r"{key}\shell\GodseonClip.Open");
-            for line in [
-                format!(r#"Root: HKCU; Subkey: "{key}"; Flags: uninsdeletekeyifempty"#),
-                format!(r#"Root: HKCU; Subkey: "{key}\shell"; Flags: uninsdeletekeyifempty"#),
-                format!(r#"Root: HKCU; Subkey: "{convert_verb}"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{{cm:ConvertWith}}"; Flags: uninsdeletekey"#),
-                format!(r#"Root: HKCU; Subkey: "{convert_verb}"; ValueType: string; ValueName: "Icon"; ValueData: """{{app}}\GodseonClip.exe"",0""#),
-                format!(r#"Root: HKCU; Subkey: "{convert_verb}"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player""#),
-                format!(r#"Root: HKCU; Subkey: "{convert_verb}\command"; ValueType: string; ValueName: ""; ValueData: """{{app}}\GodseonClip.exe"" {CONVERT_FLAG} ""%1""""#),
-                format!(r#"Root: HKCU; Subkey: "{open_verb}"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{{cm:OpenWith}}"; Flags: uninsdeletekey"#),
-                format!(r#"Root: HKCU; Subkey: "{open_verb}"; ValueType: string; ValueName: "Icon"; ValueData: """{{app}}\GodseonClip.exe"",0""#),
-                format!(r#"Root: HKCU; Subkey: "{open_verb}"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player""#),
-                format!(r#"Root: HKCU; Subkey: "{open_verb}\command"; ValueType: string; ValueName: ""; ValueData: """{{app}}\GodseonClip.exe"" {OPEN_FLAG} ""%1""""#),
-                format!(r#"Root: HKCU; Subkey: "Software\Classes\Applications\GodseonClip.exe\SupportedTypes"; ValueType: string; ValueName: ".{ext}"; ValueData: """#),
-                format!(r#"Root: HKCU; Subkey: "Software\Classes\.{ext}"; Flags: uninsdeletekeyifempty"#),
-                format!(r#"Root: HKCU; Subkey: "Software\Classes\.{ext}\OpenWithList"; Flags: uninsdeletekeyifempty"#),
-                format!(r#"Root: HKCU; Subkey: "Software\Classes\.{ext}\OpenWithList\GodseonClip.exe"; Flags: uninsdeletekey"#),
-            ] {
-                assert!(iss.lines().any(|l| l == line), "missing: {line}");
-            }
+            assert!(shell_logic.contains(&format!(r#""{ext}""#)), "shell-ext missing .{ext}");
         }
-        let registry: Vec<&str> =
-            iss.split("\n[Registry]\n").nth(1).unwrap().split("\n[").next().unwrap().lines().filter(|l| l.starts_with("Root:")).collect();
-        assert_eq!(registry.len(), 6 + 14 * convert::VIDEO_EXTENSIONS.len(), "nothing else in [Registry]");
-        assert!(registry.iter().all(|l| l.starts_with("Root: HKCU; ")), "no administrator rights");
-        for setting in [
-            "AppName=Godseon Clip",
-            "AppComments=",
-            "PrivilegesRequired=lowest",
-            "ChangesAssociations=yes",
-            r#"Type: files; Name: "{userprograms}\GodseonClip.lnk""#,
-            r#"Name: "{userprograms}\Godseon Clip"; Filename: "{app}\GodseonClip.exe"; Comment: "{cm:ShortcutComment}"; AppUserModelID: "com.godseon.clip""#,
-            "english.ConvertWith=",
-            "korean.ConvertWith=",
-            "english.OpenWith=",
-            "korean.OpenWith=",
-            "english.ShortcutComment=",
-            "korean.ShortcutComment=",
-        ] {
-            assert!(iss.lines().any(|l| l.starts_with(setting)), "{setting}");
-        }
+        assert!(xml.contains(r#"<rescap:Capability Name="runFullTrust" />"#));
+        assert!(xml.contains("<DisplayName>Godseon Clip</DisplayName>"));
     }
 
     /// macOS bundle: Finder service (`NSServices`), Open With (`CFBundleDocumentTypes` via

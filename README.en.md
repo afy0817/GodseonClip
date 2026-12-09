@@ -14,7 +14,7 @@ Godseon Clip is a desktop app that **trims video losslessly in seconds** or **cu
 - Video is processed by **the FFmpeg 6.0+ you install** (not bundled — see [below](#before-you-start-install-ffmpeg))
 - UI in Korean and English
 
-> **Status:** built and verified on macOS (Apple Silicon) and Windows 11. Installers are on [Releases](../../releases) — GitHub Actions builds all three OSes for every `v*` tag (Windows signed by SignPath Foundation, macOS not notarized yet). Ubuntu is not verified on real machines yet. The app checks GitHub releases for a new version at start and tells you (you can turn that off) and Download opens it in your browser — installing updates inside the app is the next phase.
+> **Status:** built and verified on macOS (Apple Silicon) and Windows 11. macOS and Ubuntu downloads are on [Releases](../../releases), and Windows is distributed via **Microsoft Store (MSIX)** (GitHub Actions builds all three OSes on every `v*` tag; macOS is self-signed without notarization, Ubuntu is not verified on real machines yet). On macOS and Ubuntu the app checks GitHub releases at start (can be turned off); on Windows (MSIX), updates are managed by the Microsoft Store.
 >
 > The screenshots below show the Korean UI except the one above; button names are given in English in the text. The videos and logo in them are synthetic demo clips.
 
@@ -39,7 +39,6 @@ Godseon Clip is a desktop app that **trims video losslessly in seconds** or **cu
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Originals and output files](#originals-and-output-files)
 - [Development](#development)
-- [Code signing policy](#code-signing-policy)
 - [License](#license)
 
 ## Features at a glance
@@ -88,10 +87,8 @@ Download the file for your OS from [Releases](../../releases). [Install FFmpeg](
 | OS | File | Install |
 |---|---|---|
 | macOS (Apple Silicon · Intel) | `GodseonClip-<version>-macos-universal.dmg` | Open it and drag the app to Applications. It isn't notarized yet: if the first launch is blocked, use System Settings › Privacy & Security › **Open Anyway** (or `xattr -dr com.apple.quarantine "/Applications/Godseon Clip.app"`) |
-| Windows 10 / 11 (x64) | `GodseonClip-<version>-windows-setup.exe` · `-windows-portable.zip` | The installer needs no admin rights and installs into your user folder (`%LOCALAPPDATA%\Programs\GodseonClip`); it installs the WebView2 Runtime if missing. The portable zip just unpacks and runs |
+| Windows 10 / 11 (x64) | **Microsoft Store** (MSIX) | Install from the Microsoft Store (certified and signed by Microsoft, automatic Store updates, Windows 11 Explorer `IExplorerCommand` context menu and file associations) |
 | Ubuntu 22.04 / 24.04 (x64) | `GodseonClip-<version>-linux-amd64.deb` · `.AppImage` | `sudo apt install ./GodseonClip-*.deb` |
-
-Windows files are signed with a SignPath Foundation certificate — check that `GodseonClip.exe` › Properties › **Digital Signatures** lists 'SignPath Foundation' ([Code signing policy](#code-signing-policy)). For an unsigned build, SmartScreen needs **More info** → **Run anyway**.
 
 ### Build from source
 
@@ -290,15 +287,11 @@ Integration tests with another FFmpeg: `GODSEON_FFMPEG=/path/to/ffmpeg pnpm run 
 
 Progress, decisions and known gaps are in [docs/PROGRESS.md](docs/PROGRESS.md) (Korean).
 
-## Code signing policy
+### Windows distribution (Microsoft Store · MSIX)
 
-Windows release files (`GodseonClip.exe`, the installer and the uninstaller) are code-signed with a SignPath Foundation certificate.
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-- Only files that GitHub Actions builds from this repository's source are signed, and an approver approves each release's signing request by hand.
-- Committers and reviewers: [afy0817](https://github.com/afy0817)
-- Approvers: [afy0817](https://github.com/afy0817)
-- Privacy: Godseon Clip sends no video, file or usage information over the network. At start it only asks GitHub whether there is a new version (you can turn that off) — [Privacy policy](PRIVACY.md).
+- Every `v*` tag builds `GodseonClip.exe` and the Windows 11 Explorer COM extension (`src-tauri/shell-ext`, `godseon_clip_shell_ext.dll`), packs them with `packaging/windows/AppxManifest.xml` into `.msix`, and stores the package as the `msix-windows` workflow artifact.
+- Once GitHub Secrets (`MSSTORE_TENANT_ID`, `MSSTORE_CLIENT_ID`, `MSSTORE_CLIENT_SECRET`) and Variable (`MSSTORE_PRODUCT_ID`) are configured after Partner Center setup, stable tags automatically submit via `msstore-cli`.
+- When running as a packaged MSIX app (`GetCurrentPackageFullName`), the in-app GitHub update check and notice are automatically hidden. See [Privacy policy](PRIVACY.md).
 
 ## License
 

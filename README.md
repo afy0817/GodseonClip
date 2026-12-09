@@ -14,7 +14,7 @@ Godseon Clip은 영상을 **원본 그대로 빠르게 자르거나**(무손실)
 - 영상 처리는 **사용자가 설치한 FFmpeg 6.0 이상**으로 합니다 (앱에 넣지 않음 — [아래](#준비-ffmpeg-설치))
 - 화면은 한국어 / 영어
 
-> **지금 상태:** macOS(Apple Silicon) · Windows 11에서 검증했습니다. 설치 파일은 [Releases](../../releases)에서 받습니다 — `v*` 태그마다 GitHub Actions가 세 OS를 빌드합니다 (Windows는 SignPath Foundation 서명, macOS는 아직 공증 전). Ubuntu는 실기기 검증 전입니다. 새 버전은 켤 때 GitHub 릴리즈에서 확인해 알려 주고(설정에서 끌 수 있음) 받기는 브라우저로 — 앱 안에서 바로 설치하는 자동 업데이트는 다음 단계입니다.
+> **지금 상태:** macOS(Apple Silicon) · Windows 11에서 검증했습니다. macOS · Ubuntu 파일은 [Releases](../../releases)에서, Windows는 **Microsoft Store (MSIX)** 로 배포합니다 (`v*` 태그마다 GitHub Actions가 세 OS를 빌드합니다; macOS는 고정 자체 서명·미공증, Ubuntu는 실기기 검증 전). macOS · Ubuntu에서는 켤 때 GitHub 릴리즈에서 새 버전을 확인해 알려 주고(설정에서 끌 수 있음), Windows(MSIX)는 Microsoft Store가 업데이트를 관리합니다.
 >
 > 아래 화면의 영상 · 로고는 설명용으로 합성한 데모 클립입니다.
 
@@ -39,7 +39,6 @@ Godseon Clip은 영상을 **원본 그대로 빠르게 자르거나**(무손실)
 - [단축키](#단축키)
 - [원본과 결과 파일](#원본과-결과-파일)
 - [개발](#개발)
-- [Code signing policy](#code-signing-policy)
 - [라이선스](#라이선스)
 
 ## 기능 한눈에
@@ -88,10 +87,8 @@ Godseon Clip은 FFmpeg를 **앱에 넣어 배포하지 않습니다.** x265 같�
 | OS | 파일 | 설치 |
 |---|---|---|
 | macOS (Apple Silicon · Intel) | `GodseonClip-<버전>-macos-universal.dmg` | 열어서 Applications로 끌기. 아직 공증 전이라 처음 열 때 막히면 시스템 설정 › 개인정보 보호 및 보안 › **그래도 열기** (또는 `xattr -dr com.apple.quarantine "/Applications/Godseon Clip.app"`) |
-| Windows 10 / 11 (x64) | `GodseonClip-<버전>-windows-setup.exe` · `-windows-portable.zip` | 설치 파일은 관리자 권한 없이 사용자 폴더(`%LOCALAPPDATA%\Programs\GodseonClip`)에 설치하고, WebView2 런타임이 없으면 받아서 설치합니다. 휴대용은 압축만 풀어 실행 |
+| Windows 10 / 11 (x64) | **Microsoft Store** (MSIX) | Microsoft Store에서 설치합니다 (Microsoft 인증 · 서명, 자동 업데이트, 탐색기 우클릭 `IExplorerCommand` 메뉴 및 파일 연결 포함) |
 | Ubuntu 22.04 / 24.04 (x64) | `GodseonClip-<버전>-linux-amd64.deb` · `.AppImage` | `sudo apt install ./GodseonClip-*.deb` |
-
-Windows 파일은 SignPath Foundation 인증서로 서명합니다 — `GodseonClip.exe` 속성 › **디지털 서명**에 'SignPath Foundation'이 있는지로 확인합니다 ([Code signing policy](#code-signing-policy)). 서명이 없는 빌드는 SmartScreen에서 **추가 정보** → **실행**.
 
 ### 소스에서 빌드
 
@@ -292,15 +289,11 @@ pnpm run test:ffmpeg  # 실제 FFmpeg 6.0+가 필요한 통합 테스트
 
 진행 상황 · 결정 · 알려진 빈틈은 [docs/PROGRESS.md](docs/PROGRESS.md)에 있습니다.
 
-## Code signing policy
+### Windows 배포 (Microsoft Store · MSIX)
 
-윈도우 배포 파일(`GodseonClip.exe`, 설치 파일, 제거 프로그램)은 SignPath Foundation 인증서로 코드 서명합니다.
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-- 서명하는 파일은 이 저장소의 소스로 GitHub Actions가 빌드한 것뿐이고, 릴리즈마다 승인자가 서명 요청을 직접 승인합니다.
-- Committers and reviewers: [afy0817](https://github.com/afy0817)
-- Approvers: [afy0817](https://github.com/afy0817)
-- 개인정보: Godseon Clip은 영상 · 파일 · 사용 정보를 네트워크로 보내지 않습니다. 켤 때 GitHub에 새 버전이 있는지만 묻습니다 (설정에서 끌 수 있음) — [개인정보처리방침](PRIVACY.md).
+- `v*` 태그마다 `GodseonClip.exe` + Windows 11 탐색기 우클릭 COM DLL(`src-tauri/shell-ext`, `godseon_clip_shell_ext.dll`) + `packaging/windows/AppxManifest.xml`로 `.msix`를 만들어 워크플로 아티팩트(`msix-windows`)에 보관합니다.
+- Partner Center 앱 등록 및 Microsoft Entra ID 연결 후 GitHub Secrets(`MSSTORE_TENANT_ID` · `MSSTORE_CLIENT_ID` · `MSSTORE_CLIENT_SECRET`)와 Variable(`MSSTORE_PRODUCT_ID`)을 설정하면 정식 태그 push마다 `msstore-cli`로 자동 제출됩니다.
+- MSIX 패키지드 앱 실행 시 `GetCurrentPackageFullName`으로 자동 감지해 앱 내 GitHub 업데이트 확인·알림·카드를 숨깁니다. 개인정보 안내는 [개인정보처리방침](PRIVACY.md)을 참고하세요.
 
 ## 라이선스
 

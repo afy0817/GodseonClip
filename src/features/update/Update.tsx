@@ -16,6 +16,7 @@ interface UpdateState {
   settings: UpdateSettings | null;
   check: UpdateCheck;
   os: string | undefined;
+  managedByStore: boolean;
   /** A newer release the user did not skip. */
   pending: Release | null;
   checkNow: () => void;
@@ -44,6 +45,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<UpdateSettings | null>(null);
   const [check, setCheck] = useState<UpdateCheck>({ state: "idle" });
   const [os, setOs] = useState<string | undefined>(undefined);
+  const [managedByStore, setManagedByStore] = useState(false);
   const [noticeOpen, setNoticeOpen] = useState(false);
   const running = useRef(false);
 
@@ -65,13 +67,21 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let alive = true;
-    api.platformInfo().then((p) => alive && setOs(p.os)).catch(() => {});
     api
-      .updateSettings()
-      .then((s) => {
+      .platformInfo()
+      .then((p) => {
         if (!alive) return;
-        setSettings(s);
-        if (s.auto) void run(true);
+        setOs(p.os);
+        setManagedByStore(p.managedByStore);
+        if (p.managedByStore) return;
+        api
+          .updateSettings()
+          .then((s) => {
+            if (!alive) return;
+            setSettings(s);
+            if (s.auto) void run(true);
+          })
+          .catch(() => {});
       })
       .catch(() => {});
     return () => {
@@ -83,20 +93,25 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     change.then(setSettings).catch(() => {});
   }, []);
 
-  const pending = settings ? pendingUpdate(check, settings.current, settings.skipped) : null;
+  const pending = !managedByStore && settings ? pendingUpdate(check, settings.current, settings.skipped) : null;
   const value: UpdateState = {
     settings,
     check,
     os,
+    managedByStore,
     pending,
-    checkNow: () => void run(false),
+    checkNow: () => {
+      if (!managedByStore) void run(false);
+    },
     setAuto: (auto) => save(api.setUpdateCheck(auto)),
     skip: (version) => save(api.skipUpdate(version)),
   };
   return (
     <UpdateContext.Provider value={value}>
       {children}
-      {noticeOpen && pending && <UpdateNotice release={pending} os={os} onSkip={() => value.skip(pending.version)} onClose={() => setNoticeOpen(false)} />}
+      {!managedByStore && noticeOpen && pending && (
+        <UpdateNotice release={pending} os={os} onSkip={() => value.skip(pending.version)} onClose={() => setNoticeOpen(false)} />
+      )}
     </UpdateContext.Provider>
   );
 }
@@ -146,7 +161,7 @@ export function UpdateCard() {
   const s = useContext(UpdateContext);
   const t = useT();
   const w = t.update;
-  if (!s || !s.settings) return null;
+  if (!s || s.managedByStore || !s.settings) return null;
   const { settings, check, os } = s;
   const line = updateLine(t, check, settings.current, settings.skipped, settings.auto);
   const r = line.release;
