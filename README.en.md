@@ -14,7 +14,7 @@ Godseon Clip is a desktop app that **trims video losslessly in seconds** or **cu
 - Video is processed by **the FFmpeg 6.0+ you install** (not bundled — see [below](#before-you-start-install-ffmpeg))
 - UI in Korean and English
 
-> **Status:** built and verified on macOS (Apple Silicon) and Windows 11. macOS and Ubuntu downloads are on [Releases](../../releases), and Windows is distributed via **Microsoft Store (MSIX)** (GitHub Actions builds all three OSes on every `v*` tag; macOS is self-signed without notarization, Ubuntu is not verified on real machines yet). On macOS and Ubuntu the app checks GitHub releases at start (can be turned off); on Windows (MSIX), updates are managed by the Microsoft Store.
+> **Status:** built and verified on macOS (Apple Silicon) and Windows 11. macOS and Ubuntu downloads are on [Releases](../../releases), and Windows is distributed via **[Microsoft Store](https://apps.microsoft.com/detail/9PJ9QQ82CXCK) (MSIX)** (GitHub Actions builds all three OSes on every `v*` tag and automatically submits stable tags to Microsoft Store; macOS is self-signed without notarization, Ubuntu is not verified on real machines yet). On macOS and Ubuntu the app checks GitHub releases at start (can be turned off); on Windows (MSIX), updates are managed by the Microsoft Store.
 >
 > The screenshots below show the Korean UI except the one above; button names are given in English in the text. The videos and logo in them are synthetic demo clips.
 
@@ -87,7 +87,7 @@ Download the file for your OS from [Releases](../../releases). [Install FFmpeg](
 | OS | File | Install |
 |---|---|---|
 | macOS (Apple Silicon · Intel) | `GodseonClip-<version>-macos-universal.dmg` | Open it and drag the app to Applications. It isn't notarized yet: if the first launch is blocked, use System Settings › Privacy & Security › **Open Anyway** (or `xattr -dr com.apple.quarantine "/Applications/Godseon Clip.app"`) |
-| Windows 10 / 11 (x64) | **Microsoft Store** (MSIX) | Install from the Microsoft Store (certified and signed by Microsoft, automatic Store updates, Windows 11 Explorer `IExplorerCommand` context menu and file associations) |
+| Windows 10 / 11 (x64) | **[Microsoft Store](https://apps.microsoft.com/detail/9PJ9QQ82CXCK)** (MSIX) | Install from the Microsoft Store (certified and signed by Microsoft, automatic Store updates, Windows 11 Explorer `IExplorerCommand` context menu and file associations) |
 | Ubuntu 22.04 / 24.04 (x64) | `GodseonClip-<version>-linux-amd64.deb` · `.AppImage` | `sudo apt install ./GodseonClip-*.deb` |
 
 ### Build from source
@@ -105,7 +105,7 @@ pnpm run tauri build --debug --bundles app     # quick macOS debug .app only
 
 The header at the top switches between **Trim · Cut out · Batch convert · Notifications · Queue · Open File · Settings**.
 
-The editor's right panel has tabs: **Range · Picture · Hide · On top · Export**. A tab shows a count or a dot when it holds something, and picking or dragging a range or a box on the picture or the timeline opens its tab. The name the result gets and the **Export** button stay at the bottom of the panel under every tab.
+Enter **start and end times** directly in the bar above the timeline, and expand or collapse vertical sections in the editor's right drawer: **Cut out (in Cut out mode) · Picture · Mosaic · Blur · Picture in picture · Export**. Each header shows a count or indicator badge when it holds settings, and picking or dragging a range or box on the picture or timeline expands its section automatically. The result name and **Export** button stay pinned at the bottom of the drawer.
 
 ### 1. Open a file
 
@@ -118,11 +118,11 @@ Click **Open File** in the header, or drop a video from Finder or Explorer onto 
 
 ![Trim: IN / OUT → Precise · H.265 → Export](docs/images/trim.gif)
 
-1. Click the timeline or play, and press <kbd>I</kbd> where the part to keep starts and <kbd>O</kbd> where it ends. You can also drag the IN · OUT handles on the timeline or type times in the panel. <kbd>←</kbd> <kbd>→</kbd> move one frame, <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> one second.
-2. Pick a mode in the right panel's **Export** tab.
+1. Click the timeline or play, and press <kbd>I</kbd> where the part to keep starts and <kbd>O</kbd> where it ends. You can also drag the IN · OUT handles on the timeline or type start and end times in the bar above the timeline. <kbd>←</kbd> <kbd>→</kbd> move one frame, <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> one second.
+2. Pick a mode in the right drawer's **Export** section.
    - **Lossless** — copies the streams without re-encoding. Even 4K × 10 minutes takes about a second, but the start snaps to a keyframe. MP4 · MOV get an edit list so playback starts at the IN frame.
    - **Precise** — cuts exactly from the IN frame to the frame just before OUT, and re-encodes.
-   **Simple · Advanced** in the tab's title bar: Simple sets things up from one “What's it for?” card (As it is · Messaging · social · Small file · WebM for the web · GIF · Archive quality); Advanced shows every setting below and saves the current ones as a **Preset** under a name — pick, rename, delete (the last mode is remembered).
+   **Simple · Advanced** in the section's header bar: Simple sets things up from one “What's it for?” card (As it is · Messaging · social · Small file · WebM for the web · GIF · Archive quality); Advanced shows every setting below and saves the current ones as a **Preset** under a name — pick, rename, delete (the last mode is remembered).
 3. Video codec: **Original** (stream copy) · **H.264** · **H.265** · **AV1** · **VP9** (WebM, Opus sound) · **GIF** ([below](#4-gif--frame-rate)). Choosing any codec but Original or turning on a picture effect switches the mode to Precise. Precise also has a **Resolution** cap (Original · 1080p · 720p, never upscaled) and **10-bit** (H.265 · AV1 · VP9). Quality is **High** (for keeping) · **Balanced** (default) · **Small** (for sharing) — values tuned with VMAF so every encoder gives the same quality. Precise can also adjust **Speed** (0.5× · 1× · 1.5× · 2× · 4× · Custom 0.25×–8×, keeping audio pitch) and bring the **Frame rate** down. **Sound** is Keep / Remove — Remove saves the result without an audio track (Lossless and Precise alike; sound from a video put on top isn't mixed in either).
 4. The **Size** line at the bottom of the panel shows the original → estimated result size and savings (Lossless: by the length kept; Precise: three 10-second parts of the result test-encoded with the same settings).
 5. **Export** adds a job to the queue, and you can open another file right away. The result is saved next to the original as `name_trim_h265.mp4` and so on.
@@ -133,8 +133,8 @@ Click **Open File** in the header, or drop a video from Finder or Explorer onto 
 
 Choose **Cut out** in the header to mark several parts to remove.
 
-1. Press <kbd>I</kbd> where a part to remove starts, <kbd>O</kbd> where it ends, then <kbd>A</kbd> to add it (or the add button in the panel's **Range** tab). Parts to remove are hatched on the timeline.
-2. Drag a part's edges on the timeline to adjust it. Pick a part in the panel list to jump to its start, and press <kbd>Delete</kbd> to remove it. Overlapping parts are merged automatically.
+1. Press <kbd>I</kbd> where a part to remove starts and <kbd>O</kbd> where it ends (or type start and end times in the bar above the timeline), then press <kbd>A</kbd> to add it (or the add button in the right drawer's **Cut out** section). Parts to remove are hatched on the timeline.
+2. Drag a part's edges on the timeline to adjust it, or select a part to edit its start and end directly in the bar above the timeline. Pick a part in the drawer list to jump to its start, and press <kbd>Delete</kbd> to remove it. Overlapping parts are merged automatically.
 3. The summary under the list shows original · removed · result lengths. A Precise export cuts every kept part frame-accurately and joins them. Lossless works too, but a short part with no keyframe inside can't be removed, and kept parts may start at the keyframe before — the panel tells you the difference beforehand.
 
 ### 4. GIF · frame rate
@@ -152,7 +152,7 @@ Precise exports to H.264 · H.265 · AV1 can bring the **Frame rate** down too �
 
 ![Crop 9:16 → move the box → Result view](docs/images/effects.gif)
 
-The panel's **Picture** tab. Turning on an effect switches the export to Precise (picking Lossless turns effects off; the box you drew is remembered).
+The drawer's **Picture** section. Turning on an effect switches the export to Precise (picking Lossless turns effects off; the box you drew is remembered).
 
 - **Crop** — turning it on puts a box on the picture. Drag the box to move it and its corner · edge handles to resize. Ratios: Free · 16:9 · 9:16 · 1:1 · 4:3, or type X · Y · Width · Height (kept even).
 - **Rotate · flip** — 90° left / right, Mirror, Upside down.
@@ -165,7 +165,7 @@ The panel's **Picture** tab. Turning on an effect switches the export to Precise
 
 For faces, license plates, personal details and anything else to hide.
 
-1. **Add a box to hide** in the panel's **Hide** tab puts a box in the middle of the picture (up to 20). Drag it into place and resize it with the handles.
+1. **Add a box to hide** in the drawer's **Mosaic · Blur** section puts a box in the middle of the picture (up to 20). Drag it into place and resize it with the handles.
 2. Pick each box's kind (**Mosaic** squares / **Blur** soft) and **Strength** (1–100, relative to the picture's short side so it looks the same at any resolution).
 3. **Start · End** hide it only in that range. Use the panel's “Playhead” buttons, or drag the ends on the timeline's **Hide** lane. Trimming or cutting out keeps the boxes on the right result times.
 
@@ -177,7 +177,7 @@ The editing view previews it close to the real result.
 
 Lay up to 4 other videos (picture in picture) or images (logo · watermark, PNG transparency too) over the picture.
 
-1. **Put a video or image on top** in the panel's **On top** tab and pick a file; it lands at the bottom right.
+1. **Put a video or image on top** in the drawer's **Picture in picture** section and pick a file; it lands at the bottom right.
 2. Move it with the five **Position** presets (↖ ↗ ● ↙ ↘) or by dragging, and resize it from a corner (its own ratio is kept). Set its **Opacity**.
 3. Set **Start · End** and, for a video, where in it to start. A video shorter than its range disappears when it ends. It can also be dragged on the timeline's **On top** lane.
 4. A video's sound is off by default; **Mix its sound** adds it at the chosen **Volume** for that range only (not when the export removes the sound).
@@ -236,7 +236,7 @@ Open videos straight in the editor or convert them immediately from Finder, Expl
    - Opens a small window where you can either **Open in Editor** (**Open in Batch convert** for multiple files) or **Convert now** with any saved preset (defaulting to ★).
 3. **Right-click → Convert with Godseon Clip** (converts immediately with the ★ preset without asking):
    - macOS: near the bottom of the right-click menu (under **Services** if there are other services). Shows up once the app has been opened.
-   - Windows: the installer registers **Convert with Godseon Clip**, **Open in Godseon Clip**, and **Open With** (on Windows 11 under **Show more options**; the portable zip has none). Uninstalling removes them.
+   - Windows: installing from the [Microsoft Store](https://apps.microsoft.com/detail/9PJ9QQ82CXCK) (MSIX) registers the Windows 11 top-level Explorer context menu **Godseon Clip** (**Convert with Godseon Clip** · **Open in Godseon Clip**) and **Open With** file associations. Uninstalling removes them cleanly.
    - Ubuntu: the `.deb` package registers both **Godseon Clip** and **Convert with Godseon Clip** under **Open With** (CLI `--convert` / `--open` also work).
 4. During conversion, the small window shows per-file progress, result name · size, and **Show in Folder**. **OK** closes it (and quits the app if it was launched only for this). **Cancel** or closing the window cancels remaining work.
 
@@ -289,8 +289,7 @@ Progress, decisions and known gaps are in [docs/PROGRESS.md](docs/PROGRESS.md) (
 
 ### Windows distribution (Microsoft Store · MSIX)
 
-- Every `v*` tag builds `GodseonClip.exe` and the Windows 11 Explorer COM extension (`src-tauri/shell-ext`, `godseon_clip_shell_ext.dll`), packs them with `packaging/windows/AppxManifest.xml` into `.msix`, and stores the package as the `msix-windows` workflow artifact.
-- Once GitHub Secrets (`MSSTORE_TENANT_ID`, `MSSTORE_CLIENT_ID`, `MSSTORE_CLIENT_SECRET`) and Variable (`MSSTORE_PRODUCT_ID`) are configured after Partner Center setup, stable tags automatically submit via `msstore-cli`.
+- Every stable `v*` tag builds `GodseonClip.exe` and the Windows 11 Explorer COM extension (`src-tauri/shell-ext`, `godseon_clip_shell_ext.dll`), packs them with `packaging/windows/AppxManifest.xml` into `.msix`, archives the `msix-windows` workflow artifact, and automatically submits the package to the [Microsoft Store](https://apps.microsoft.com/detail/9PJ9QQ82CXCK) (Product ID `9PJ9QQ82CXCK`) via `msstore-cli`.
 - When running as a packaged MSIX app (`GetCurrentPackageFullName`), the in-app GitHub update check and notice are automatically hidden. See [Privacy policy](PRIVACY.md).
 
 ## License

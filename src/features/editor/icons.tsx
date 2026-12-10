@@ -214,3 +214,9 @@ export const FlipVIcon = () => (
     <path d="M7 15l10 5v-5z" />
   </Icon>
 );
+
+export const ChevronDownIcon = () => (
+  <Icon size={14} width={2}>
+    <path d="M6 9l6 6 6-6" />
+  </Icon>
+);

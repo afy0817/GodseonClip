@@ -96,9 +96,8 @@
   margin: 0;
 }
 
-/* 간편 · 고급: two small buttons on the right of a title bar (over `.ed-section-head`'s column). */
-.pm-head,
-.ed-section-head.pm-head {
+/* 간편 · 고급: two small buttons on the right of a title bar. */
+.pm-head {
   display: flex;
   flex-direction: row;
   align-items: center;

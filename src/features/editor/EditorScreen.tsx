@@ -4,7 +4,7 @@
 // export (lossless or precise, for both modes) — each export is a 작업 큐 item, so another file can
 // be opened while it runs.
 
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { say } from "../../lib/i18n/text";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { pickOverlayFile, pickVideoFile } from "../../lib/files";
@@ -17,11 +17,12 @@ import { CutSection, type Marks, NO_MARKS } from "./CutSection";
 import { addRange, keepFromRemoved, minKeepLength, type Range, settle } from "./cutList";
 import { isNone, MAX_MASKS, MAX_OVERLAYS, NO_EFFECTS, newMask, newOverlay, type Orientation, overlayAfterTurn, planEffects, sameOrientation, settled, uprightSize } from "./effects";
 import { type EffectsNote, EffectsNoteBar, EffectsSection } from "./EffectsSection";
-import { type PanelTab, tabBadges } from "./panelView";
-import { PanelTabs, tabId, tabPanelId } from "./PanelTabs";
+import { DEFAULT_PANEL_OPEN, openSection, type PanelOpen, type PanelSection, pictureOn, sectionBadges, toggleSection, visibleSections } from "./panelView";
+import { PanelAccordion, sectionHeadId } from "./PanelAccordion";
 import { ExportFooter, type ExportProps, ExportSection } from "./ExportSection";
 import { MaskSection } from "./MaskSection";
 import { OverlaySection } from "./OverlaySection";
+import { RangeBar } from "./RangeBar";
 import { DEFAULT_EXPORT, type EditorMode, encoderFor, type ExportChoice, isWholeFile, removesAudio, requestOptions, targetCodec } from "./exportOptions";
 import { frameStart, mediaSummary, stepFrame, typedFrameStart } from "./format";
 import { FolderIcon } from "./icons";
@@ -33,10 +34,9 @@ import { TopBar, type WorkKind } from "./TopBar";
 import { Transport } from "./Transport";
 import { losslessPreview, trimProblem } from "./trim";
 import type { TrimEdge } from "./trimHandles";
-import { TrimSection } from "./TrimSection";
 import { useExportEncoders } from "./useExportEncoders";
 import { useExportEstimate } from "./useExportEstimate";
-import { usePanelMode } from "../presets/PanelMode";
+import { PanelModeSwitch, usePanelMode } from "../presets/PanelMode";
 import { useFileDrop } from "./useFileDrop";
 import { usePlayer } from "./usePlayer";
 import { useProxy } from "./useProxy";
@@ -92,9 +92,14 @@ export function EditorScreen({ active, ffmpeg, mode, incoming, onKind, queue, qu
   const [rememberedCrop, setRememberedCrop] = useState<Crop | null>(null);
   const [fxNote, setFxNote] = useState<EffectsNote>(null);
   const [stageView, setStageView] = useState<"edit" | "result">("edit");
-  // The panel's tab stays as picked when another file is opened; picking something on the stage or
-  // the timeline (a range, a box, a file on top) shows its tab.
-  const [tab, setTab] = useState<PanelTab>("range");
+  // Which vertical accordion sections are expanded; picking something on the stage or timeline
+  // expands its section and scrolls it into view.
+  const [panelOpen, setPanelOpen] = useState<PanelOpen>(DEFAULT_PANEL_OPEN);
+  const togglePanel = (section: PanelSection) => setPanelOpen((o) => toggleSection(o, section));
+  const revealSection = useCallback((section: PanelSection) => {
+    setPanelOpen((o) => openSection(o, section));
+    requestAnimationFrame(() => document.getElementById(sectionHeadId(section))?.scrollIntoView({ block: "nearest" }));
+  }, []);
   // 모자이크 · 블러: the selected box, and the boxes 무손실 turned off (they can come back).
   const [maskSel, setMaskSel] = useState<number | null>(null);
   const [rememberedMasks, setRememberedMasks] = useState<Mask[]>([]);
@@ -241,6 +246,34 @@ export function EditorScreen({ active, ffmpeg, mode, incoming, onKind, queue, qu
     else setRange((r) => ({ start: t <= r.start ? 0 : r.start, end: t }));
   };
 
+  const setMarkEdge = (edge: TrimEdge, value: number | null) => {
+    if (value === null) {
+      setMarks((m) => (edge === "start" ? { ...m, start: null } : { ...m, end: null }));
+      return;
+    }
+    const t = edge === "start" ? typedFrameStart(value, v) : Math.min(duration, typedFrameStart(value, v));
+    if (edge === "start") setMarks((m) => ({ start: t, end: m.end !== null && m.end > t ? m.end : null }));
+    else setMarks((m) => ({ start: m.start !== null && m.start < t ? m.start : null, end: t }));
+  };
+  const editCutEdge = (index: number, edge: TrimEdge, value: number) => {
+    const cur = cuts.removed[index];
+    if (!cur) return;
+    const snapped = edge === "start" ? typedFrameStart(value, v) : Math.min(duration, typedFrameStart(value, v));
+    let next: Range;
+    if (edge === "start") {
+      const start = Math.max(0, Math.min(duration, snapped));
+      next = start < cur.end ? { start, end: cur.end } : { start, end: Math.min(duration, stepFrame(start, 1, v)) };
+    } else {
+      const end = Math.max(0, Math.min(duration, snapped));
+      next = end > cur.start ? { start: cur.start, end } : { start: Math.max(0, stepFrame(end, -1, v)), end };
+    }
+    setCuts((c) => {
+      const updated = c.removed.map((r, i) => (i === index ? next : r));
+      const { ranges, index: selected } = settle(updated, index, duration);
+      return { removed: ranges, selected };
+    });
+  };
+
   const nextCut = info ? cutToAdd(marks, player.now, duration, v) : null;
   const addCut = () => {
     if (!nextCut) return;
@@ -249,7 +282,7 @@ export function EditorScreen({ active, ffmpeg, mode, incoming, onKind, queue, qu
       return { removed: ranges, selected: index };
     });
     setMarks(NO_MARKS);
-    setTab("range");
+    revealSection("range");
   };
   const deleteCut = (index: number | null) => {
     if (index === null) return;
@@ -257,7 +290,7 @@ export function EditorScreen({ active, ffmpeg, mode, incoming, onKind, queue, qu
   };
   const selectCut = (index: number | null, seekTo = false) => {
     setCuts((c) => ({ ...c, selected: index }));
-    if (index !== null) setTab("range");
+    if (index !== null) revealSection("range");
     if (seekTo && index !== null && cuts.removed[index]) {
       pause();
       seek(cuts.removed[index].start);
@@ -382,10 +415,10 @@ export function EditorScreen({ active, ffmpeg, mode, incoming, onKind, queue, qu
     setMaskSel((s) => (s === null || s === i ? null : s > i ? s - 1 : s));
   };
   const changeMask = (i: number, patch: Partial<Mask>) => setMasks(masks.map((m, k) => (k === i ? { ...m, ...patch } : m)));
-  // A box picked on the stage or the timeline: its tab shows it.
+  // A box picked on the stage or the timeline: expand its section.
   const selectMask = (i: number | null) => {
     setMaskSel(i);
-    if (i !== null) setTab("masks");
+    if (i !== null) revealSection("masks");
   };
   const restoreMasks = () => {
     setMasks(rememberedMasks);
@@ -420,7 +453,7 @@ export function EditorScreen({ active, ffmpeg, mode, incoming, onKind, queue, qu
   const changeOverlay = (i: number, patch: Partial<Overlay>) => setOverlays(overlays.map((o, k) => (k === i ? { ...o, ...patch } : o)));
   const selectOverlay = (i: number | null) => {
     setOverlaySel(i);
-    if (i !== null) setTab("overlays");
+    if (i !== null) revealSection("overlays");
   };
   const restoreOverlays = () => {
     const src = v ? uprightSize(v) : null;
@@ -511,7 +544,6 @@ export function EditorScreen({ active, ffmpeg, mode, incoming, onKind, queue, qu
     error: exportError,
     onExport: runExport,
     panelMode,
-    onPanelMode: setPanelMode,
     cards: {
       hasVideo: v !== null,
       hasAudio: (info?.audio.length ?? 0) > 0,
@@ -576,21 +608,21 @@ export function EditorScreen({ active, ffmpeg, mode, incoming, onKind, queue, qu
                     onView: setStageView,
                     onCrop: (crop) => {
                       changeEffects({ ...effects, crop });
-                      setTab("picture");
+                      revealSection("picture");
                     },
                     maskSel,
                     onMaskSelect: selectMask,
-                    // Dragging a box on the stage (an already selected one too) shows its tab.
+                    // Dragging a box on the stage (an already selected one too) expands its section.
                     onMaskChange: (i, rect) => {
                       changeMask(i, rect);
-                      setTab("masks");
+                      revealSection("masks");
                     },
                     sources: overlaySources,
                     overlaySel,
                     onOverlaySelect: selectOverlay,
                     onOverlayChange: (i, rect) => {
                       changeOverlay(i, rect);
-                      setTab("overlays");
+                      revealSection("overlays");
                     },
                   }
                 : null
@@ -604,6 +636,31 @@ export function EditorScreen({ active, ffmpeg, mode, incoming, onKind, queue, qu
             onMarkIn={markIn}
             onMarkOut={markOut}
             onAdd={nextCut ? addCut : null}
+          />
+          <RangeBar
+            mode={mode}
+            enabled={!!info}
+            noVideo={info !== null && v === null}
+            duration={duration}
+            start={range.start}
+            end={range.end}
+            onStart={(t) => setRange((r) => ({ ...r, start: typedFrameStart(t, v) }))}
+            onEnd={(t) => setRange((r) => ({ ...r, end: Math.min(duration, typedFrameStart(t, v)) }))}
+            lossless={lossless}
+            problem={problem}
+            precise={precise}
+            bFrames={(v?.hasBFrames ?? 0) > 0}
+            onPrecise={toPrecise}
+            removed={cuts.removed}
+            keep={keep}
+            selected={cuts.selected}
+            marks={marks}
+            losslessCut={losslessCut}
+            onMarkStart={(t) => setMarkEdge("start", t)}
+            onMarkEnd={(t) => setMarkEdge("end", t)}
+            onClearMarks={() => setMarks(NO_MARKS)}
+            onEditCut={editCutEdge}
+            onDeleteCut={deleteCut}
           />
           {probe ? (
             <Timeline
@@ -627,7 +684,7 @@ export function EditorScreen({ active, ffmpeg, mode, incoming, onKind, queue, qu
               onMaskTime={(i, edge, t) => {
                 pause();
                 changeMask(i, edge === "start" ? { start: t } : { end: t });
-                setTab("masks");
+                revealSection("masks");
                 seek(t);
               }}
               overlays={overlays.map((o) => ({ start: o.start, end: o.end, image: overlaySources[o.path]?.kind === "image" }))}
@@ -636,7 +693,7 @@ export function EditorScreen({ active, ffmpeg, mode, incoming, onKind, queue, qu
               onOverlayTime={(i, edge, t) => {
                 pause();
                 changeOverlay(i, edge === "start" ? { start: t } : { end: t });
-                setTab("overlays");
+                revealSection("overlays");
                 seek(t);
               }}
             />
@@ -649,110 +706,151 @@ export function EditorScreen({ active, ffmpeg, mode, incoming, onKind, queue, qu
         </main>
 
         <aside className="ed-aside" aria-label={t.editor.aside}>
-          <PanelTabs tab={tab} onTab={setTab} badges={tabBadges(cutMode, cuts.removed.length, effects)} />
           {fxNote && <EffectsNoteBar note={fxNote} onClose={() => setFxNote(null)} />}
-          {/* Every tab stays mounted (its scroll position and typing kept); only the picked one shows. */}
-          <TabPanel tab="range" shown={tab}>
-          {cutMode ? (
-            <CutSection
-              enabled={v !== null}
-              noVideo={info !== null && v === null}
-              duration={duration}
-              removed={cuts.removed}
-              keep={keep}
-              selected={cuts.selected}
-              marks={marks}
-              next={nextCut}
-              now={player.now}
-              onSelect={(i) => selectCut(i, true)}
-              onDelete={deleteCut}
-              onAdd={addCut}
-              onClearMarks={() => setMarks(NO_MARKS)}
-              lossless={losslessCut}
-              bFrames={(v?.hasBFrames ?? 0) > 0}
-              onPrecise={toPrecise}
-            />
-          ) : (
-          <TrimSection
-            enabled={!!info}
-            start={range.start}
-            end={range.end}
-            duration={duration}
-            onStart={(t) => setRange((r) => ({ ...r, start: typedFrameStart(t, v) }))}
-            onEnd={(t) => setRange((r) => ({ ...r, end: Math.min(duration, typedFrameStart(t, v)) }))}
-            lossless={lossless}
-            problem={problem}
-            precise={precise}
-            bFrames={(v?.hasBFrames ?? 0) > 0}
-            onPrecise={toPrecise}
-          />
-          )}
-          </TabPanel>
-          <TabPanel tab="picture" shown={tab}>
-          <EffectsSection
-            video={v}
-            hasFile={info !== null}
-            effects={effects}
-            remembered={rememberedCrop}
-            planned={planned}
-            onChange={changeEffects}
-          />
-          </TabPanel>
-          <TabPanel tab="masks" shown={tab}>
-          <MaskSection
-            video={v}
-            hasFile={info !== null}
-            duration={duration}
-            now={player.now}
-            masks={masks}
-            selected={maskSel}
-            remembered={rememberedMasks.length}
-            onAdd={addMask}
-            onSelect={setMaskSel}
-            onDelete={deleteMask}
-            onChange={changeMask}
-            onRestore={restoreMasks}
-          />
-          </TabPanel>
-          <TabPanel tab="overlays" shown={tab}>
-          <OverlaySection
-            video={v}
-            hasFile={info !== null}
-            hasAudio={(info?.audio.length ?? 0) > 0}
-            muted={removesAudio(info, choice)}
-            duration={duration}
-            now={player.now}
-            overlays={overlays}
-            orientation={effects}
-            sources={overlaySources}
-            selected={overlaySel}
-            remembered={rememberedOverlays.length}
-            adding={addingOverlay}
-            error={overlayError}
-            onAdd={() => void addOverlay()}
-            onSelect={setOverlaySel}
-            onDelete={deleteOverlay}
-            onChange={changeOverlay}
-            onRestore={restoreOverlays}
-          />
-          </TabPanel>
-          <TabPanel tab="export" shown={tab}>
-          <ExportSection {...exportProps} />
-          </TabPanel>
+          <div className="ed-aside-scroll">
+            {(() => {
+              const sections = visibleSections(cutMode);
+              const badges = sectionBadges(cutMode, cuts.removed.length, effects);
+              const hasPictureEffects = v !== null && pictureOn(effects);
+              return (
+                <>
+                  {cutMode && (
+                    <PanelAccordion
+                      section="range"
+                      sections={sections}
+                      title={t.cut.title}
+                      badge={badges.range}
+                      open={panelOpen.range}
+                      onToggle={() => togglePanel("range")}
+                    >
+                      <CutSection
+                        enabled={v !== null}
+                        noVideo={info !== null && v === null}
+                        duration={duration}
+                        removed={cuts.removed}
+                        keep={keep}
+                        selected={cuts.selected}
+                        marks={marks}
+                        next={nextCut}
+                        now={player.now}
+                        onSelect={(i) => selectCut(i, true)}
+                        onDelete={deleteCut}
+                        onAdd={addCut}
+                        onClearMarks={() => setMarks(NO_MARKS)}
+                        lossless={losslessCut}
+                        bFrames={(v?.hasBFrames ?? 0) > 0}
+                        onPrecise={toPrecise}
+                      />
+                    </PanelAccordion>
+                  )}
+                  <PanelAccordion
+                    section="picture"
+                    sections={sections}
+                    title={t.effects.title}
+                    badge={badges.picture}
+                    open={panelOpen.picture}
+                    onToggle={() => togglePanel("picture")}
+                    action={
+                      hasPictureEffects ? (
+                        <button
+                          type="button"
+                          className="ed-link blue"
+                          onClick={() => changeEffects({ ...effects, crop: null, turn: 0, flipH: false, flipV: false, size: { kind: "source" } })}
+                        >
+                          {t.effects.allOff}
+                        </button>
+                      ) : undefined
+                    }
+                  >
+                    <EffectsSection
+                      video={v}
+                      hasFile={info !== null}
+                      effects={effects}
+                      remembered={rememberedCrop}
+                      planned={planned}
+                      onChange={changeEffects}
+                    />
+                  </PanelAccordion>
+                  <PanelAccordion
+                    section="masks"
+                    sections={sections}
+                    title={t.masks.title}
+                    badge={badges.masks}
+                    open={panelOpen.masks}
+                    onToggle={() => togglePanel("masks")}
+                  >
+                    <MaskSection
+                      video={v}
+                      hasFile={info !== null}
+                      duration={duration}
+                      now={player.now}
+                      masks={masks}
+                      selected={maskSel}
+                      remembered={rememberedMasks.length}
+                      onAdd={addMask}
+                      onSelect={setMaskSel}
+                      onDelete={deleteMask}
+                      onChange={changeMask}
+                      onRestore={restoreMasks}
+                    />
+                  </PanelAccordion>
+                  <PanelAccordion
+                    section="overlays"
+                    sections={sections}
+                    title={t.overlays.title}
+                    badge={badges.overlays}
+                    open={panelOpen.overlays}
+                    onToggle={() => togglePanel("overlays")}
+                  >
+                    <OverlaySection
+                      video={v}
+                      hasFile={info !== null}
+                      hasAudio={(info?.audio.length ?? 0) > 0}
+                      muted={removesAudio(info, choice)}
+                      duration={duration}
+                      now={player.now}
+                      overlays={overlays}
+                      orientation={effects}
+                      sources={overlaySources}
+                      selected={overlaySel}
+                      remembered={rememberedOverlays.length}
+                      adding={addingOverlay}
+                      error={overlayError}
+                      onAdd={() => void addOverlay()}
+                      onSelect={setOverlaySel}
+                      onDelete={deleteOverlay}
+                      onChange={changeOverlay}
+                      onRestore={restoreOverlays}
+                    />
+                  </PanelAccordion>
+                  <PanelAccordion
+                    section="export"
+                    sections={sections}
+                    title={t.exportPanel.title}
+                    badge={badges.export}
+                    open={panelOpen.export}
+                    onToggle={() => togglePanel("export")}
+                    action={
+                      <PanelModeSwitch
+                        mode={panelMode}
+                        onMode={(m) => {
+                          setPanelMode(m);
+                          setPanelOpen((o) => openSection(o, "export"));
+                        }}
+                      />
+                    }
+                  >
+                    <ExportSection {...exportProps} />
+                  </PanelAccordion>
+                </>
+              );
+            })()}
+          </div>
           <div className="ed-aside-foot">
             <ExportFooter {...exportProps} />
           </div>
         </aside>
       </div>
-    </div>
-  );
-}
-
-/** One tab's part of the panel: it scrolls on its own, above the export's fixed foot. */
-function TabPanel({ tab, shown, children }: { tab: PanelTab; shown: PanelTab; children: ReactNode }) {
-  return (
-    <div className="ed-aside-scroll" role="tabpanel" id={tabPanelId(tab)} aria-labelledby={tabId(tab)} hidden={tab !== shown}>
-      {children}
     </div>
   );
 }

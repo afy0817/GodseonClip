@@ -639,12 +639,6 @@ export const en: Messages = {
     filter: "Videos · images",
   },
   panelTabs: {
-    label: "Editing panel",
-    range: "Range",
-    picture: "Picture",
-    masks: "Hide",
-    overlays: "On top",
-    export: "Export",
     withCount: (name, n) => `${name} · ${n}`,
     withOn: (name) => `${name} · on`,
     closeNote: "Close note",

@@ -55,10 +55,7 @@ export function CutSection(props: Props) {
   const w = t.cut;
   return (
     <div className="ed-section">
-      <div className="ed-section-head">
-        <h2 className="ed-h2">{w.title}</h2>
-        <p className="muted">{w.sub}</p>
-      </div>
+      <p className="ed-acc-sub muted">{w.sub}</p>
 
       {removed.length > 0 ? (
         <ol className="ed-cuts" aria-label={w.listLabel}>

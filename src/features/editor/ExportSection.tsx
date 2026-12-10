@@ -27,7 +27,7 @@ import type { ExportEncodersState } from "./useExportEncoders";
 import { PresetBar } from "../presets/PresetBar";
 import { exportChoiceOf, matchingExport, presetFromExport } from "../presets/presetView";
 import { usePresets } from "../presets/usePresets";
-import { PanelModeSwitch, TargetCards } from "../presets/PanelMode";
+import { TargetCards } from "../presets/PanelMode";
 import { applyExportTarget, EXPORT_TARGETS, type ExportCardContext, exportTargetBlock, exportTargetOf } from "../presets/targets";
 
 export interface ExportProps {
@@ -58,7 +58,6 @@ export interface ExportProps {
   onExport: () => void;
   /** 간편 (목적 cards) · 고급 (every setting and the presets). */
   panelMode: PanelMode;
-  onPanelMode: (mode: PanelMode) => void;
   /** What decides which 목적 cards can be picked now. */
   cards: ExportCardContext;
 }
@@ -111,11 +110,6 @@ export function ExportSection(props: ExportProps) {
 
   return (
     <div className="ed-section">
-      <div className="ed-section-head pm-head">
-        <h2 className="ed-h3">{w.title}</h2>
-        <PanelModeSwitch mode={props.panelMode} onMode={props.onPanelMode} />
-      </div>
-
       {simple ? (
         <TargetCards
           ids={EXPORT_TARGETS}

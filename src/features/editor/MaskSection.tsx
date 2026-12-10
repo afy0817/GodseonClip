@@ -35,16 +35,11 @@ export function MaskSection(p: Props) {
   const t = useT();
   const w = t.masks;
   const v = p.video;
-  const head = (
-    <div className="ed-section-head">
-      <h2 className="ed-h2">{w.title}</h2>
-      <p className="muted">{w.sub}</p>
-    </div>
-  );
+  const sub = <p className="ed-acc-sub muted">{w.sub}</p>;
   if (!v) {
     return (
       <div className="ed-section">
-        {head}
+        {sub}
         {p.hasFile && <span className="ed-help">{t.effects.noVideo}</span>}
       </div>
     );
@@ -68,7 +63,7 @@ export function MaskSection(p: Props) {
 
   return (
     <div className="ed-section">
-      {head}
+      {sub}
       {p.remembered > 0 && p.masks.length === 0 && (
         <div className="ed-note" role="status">
           <InfoIcon />

@@ -1,25 +1,50 @@
-// The editor panel's tabs (canvas Editor.dc.html): its big groups, one shown at a time — 구간
-// (자르기 · 구간 제거), 화면 (크롭 · 회전 · 출력 크기), 가리기 (모자이크 · 블러), 올리기 (PiP) and
-// 내보내기 (방식 · 코덱 · 품질 · 프레임레이트 · 소리). The export's foot stays under every tab.
+// Vertical accordion model for the editor side panel: cut ranges (cut mode only), picture effects,
+// masks (mosaic · blur), overlays (PiP) and export settings. Each section expands or collapses on
+// its own above the fixed export footer; trim start/end lives in the range bar above the timeline.
 
 import type { Effects } from "../../lib/ipc";
 // `.ts` so Node runs this module in `npm run test:ts` (panelView.test.ts).
 import { isNone } from "./effects.ts";
 
-export type PanelTab = "range" | "picture" | "masks" | "overlays" | "export";
+export type PanelSection = "range" | "picture" | "masks" | "overlays" | "export";
 
-export const PANEL_TABS: readonly PanelTab[] = ["range", "picture", "masks", "overlays", "export"];
+export type PanelOpen = Record<PanelSection, boolean>;
 
-/** What a tab holds while another one is shown: how many, "on", or nothing. */
-export type TabBadge = number | "on" | null;
+export const ALL_SECTIONS: readonly PanelSection[] = ["range", "picture", "masks", "overlays", "export"];
 
-/** 화면 효과 of the 화면 tab (크롭 · 회전 · 뒤집기 · 출력 크기) are on; the boxes and PiP files have their own tabs. */
+export const TRIM_SECTIONS: readonly PanelSection[] = ["picture", "masks", "overlays", "export"];
+
+export const DEFAULT_PANEL_OPEN: PanelOpen = {
+  range: true,
+  picture: false,
+  masks: false,
+  overlays: false,
+  export: true,
+};
+
+/** What a collapsed or expanded section holds: a count, "on", or nothing. */
+export type SectionBadge = number | "on" | null;
+
+/** Sections shown in the right drawer: trim mode edits start/end above the timeline, cut mode keeps the list. */
+export function visibleSections(cutMode: boolean): readonly PanelSection[] {
+  return cutMode ? ALL_SECTIONS : TRIM_SECTIONS;
+}
+
+export function toggleSection(open: PanelOpen, section: PanelSection): PanelOpen {
+  return { ...open, [section]: !open[section] };
+}
+
+export function openSection(open: PanelOpen, section: PanelSection): PanelOpen {
+  return open[section] ? open : { ...open, [section]: true };
+}
+
+/** Picture effects of the picture section (crop · rotate · flip · output size), excluding masks and overlays. */
 export function pictureOn(e: Effects): boolean {
   return !isNone({ ...e, masks: [], overlays: [] });
 }
 
-/** The badge on each tab: 구간 제거's ranges, 화면 on, the boxes to hide, the files put on top. */
-export function tabBadges(cutMode: boolean, removed: number, effects: Effects): Record<PanelTab, TabBadge> {
+/** The badge on each section header: cut ranges, picture on, mask boxes, overlay files. */
+export function sectionBadges(cutMode: boolean, removed: number, effects: Effects): Record<PanelSection, SectionBadge> {
   return {
     range: cutMode && removed > 0 ? removed : null,
     picture: pictureOn(effects) ? "on" : null,
@@ -29,19 +54,20 @@ export function tabBadges(cutMode: boolean, removed: number, effects: Effects): 
   };
 }
 
-/** The tab ← · → (wrapping) or Home · End move to from `tab`; null for any other key. */
-export function nextTab(tab: PanelTab, key: string): PanelTab | null {
-  const i = PANEL_TABS.indexOf(tab);
-  const n = PANEL_TABS.length;
+/** The section ArrowDown · ArrowUp (wrapping) or Home · End move focus to; null for any other key. */
+export function nextSection(sections: readonly PanelSection[], current: PanelSection, key: string): PanelSection | null {
+  const i = sections.indexOf(current);
+  if (i < 0 || sections.length === 0) return null;
+  const n = sections.length;
   switch (key) {
-    case "ArrowRight":
-      return PANEL_TABS[(i + 1) % n];
-    case "ArrowLeft":
-      return PANEL_TABS[(i + n - 1) % n];
+    case "ArrowDown":
+      return sections[(i + 1) % n];
+    case "ArrowUp":
+      return sections[(i + n - 1) % n];
     case "Home":
-      return PANEL_TABS[0];
+      return sections[0];
     case "End":
-      return PANEL_TABS[n - 1];
+      return sections[n - 1];
     default:
       return null;
   }

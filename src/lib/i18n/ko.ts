@@ -655,12 +655,6 @@ export const ko = {
     filter: "영상 · 이미지",
   },
   panelTabs: {
-    label: "편집 패널",
-    range: "구간",
-    picture: "화면",
-    masks: "가리기",
-    overlays: "올리기",
-    export: "내보내기",
     withCount: (name: string, n: number) => `${name} · ${n}개`,
     withOn: (name: string) => `${name} · 켜짐`,
     closeNote: "안내 닫기",

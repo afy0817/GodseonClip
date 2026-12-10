@@ -10,7 +10,6 @@ import {
   evenRect,
   exactSize,
   fromSeen,
-  isNone,
   MAX_SIDE,
   pictureSize,
   MIN_SIDE,
@@ -75,7 +74,7 @@ export function EffectsSection({ video, hasFile, effects: e, remembered, planned
   if (!video) {
     return (
       <div className="ed-section">
-        <Head t={t} any={false} onReset={() => {}} />
+        <p className="ed-acc-sub muted">{w.sub}</p>
         {hasFile && <span className="ed-help">{w.noVideo}</span>}
       </div>
     );
@@ -107,7 +106,7 @@ export function EffectsSection({ video, hasFile, effects: e, remembered, planned
 
   return (
     <div className="ed-section">
-      <Head t={t} any={!isNone({ ...e, masks: [], overlays: [] })} onReset={() => onChange({ ...e, crop: null, turn: 0, flipH: false, flipV: false, size: { kind: "source" } })} />
+      <p className="ed-acc-sub muted">{w.sub}</p>
 
       <div className="ed-group" role="group" aria-label={w.crop}>
         <div className="ed-fx-line">
@@ -218,23 +217,6 @@ function fitUse(t: Messages, f: Fit): string {
 /** An output side as typed: whole, even, in range. */
 function side(n: number): number {
   return Math.max(MIN_SIDE, Math.min(MAX_SIDE, Math.floor(n / 2) * 2));
-}
-
-function Head({ t, any, onReset }: { t: Messages; any: boolean; onReset: () => void }) {
-  const w = t.effects;
-  return (
-    <div className="ed-section-head with-action">
-      <div>
-        <h2 className="ed-h2">{w.title}</h2>
-        <p className="muted">{w.sub}</p>
-      </div>
-      {any && (
-        <button type="button" className="ed-link blue" onClick={onReset}>
-          {w.allOff}
-        </button>
-      )}
-    </div>
-  );
 }
 
 /** "오른쪽으로 90° · 좌우 뒤집음 — 크롭 상자는 보이는 방향 그대로". */
