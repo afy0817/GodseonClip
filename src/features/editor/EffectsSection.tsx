@@ -27,15 +27,12 @@ import {
   typedBox,
   uprightSize,
 } from "./effects";
+import { pictureOn } from "./panelView";
 import { CloseIcon, FlipHIcon, FlipVIcon, InfoIcon, TurnLeftIcon, TurnRightIcon } from "./icons";
 
 /** Why the panel says something under its tabs: effects switched the export to 정밀, or 무손실 turned them off. */
 export type EffectsNote = "precise" | "off" | null;
 
-/**
- * The note under the panel's tabs, whichever tab is shown: any 화면 효과 — a crop, a box to hide, a
- * file put on top — switches the export to 정밀, and 무손실 (picked under 내보내기) turns them off.
- */
 export function EffectsNoteBar({ note, onClose }: { note: Exclude<EffectsNote, null>; onClose: () => void }) {
   const t = useT();
   const w = t.effects;
@@ -51,11 +48,9 @@ export function EffectsNoteBar({ note, onClose }: { note: Exclude<EffectsNote, n
 }
 
 interface Props {
-  /** The opened file's video; null without a file or without video. */
   video: VideoStream | null;
   hasFile: boolean;
   effects: Effects;
-  /** The crop box last used, brought back when crop is turned on again. */
   remembered: Crop | null;
   planned: Planned;
   onChange: (e: Effects) => void;
@@ -63,18 +58,33 @@ interface Props {
 
 const FITS: Fit[] = ["contain", "cover", "stretch"];
 
-/**
- * 화면 (canvas Editor.dc.html): 크롭 (switch, 비율, the box's numbers as seen), 회전 · 뒤집기, 출력
- * 크기 (원본 · 1080p · 720p · 480p · 직접 with 맞춤 / 채움 / 늘림). The box itself is dragged on the
- * stage (CropBox). Every change goes through `onChange`, which switches the export to 정밀.
- */
+/** Picture inspector: crop, rotate · flip, output size, separated with crisp horizontal dividers. */
 export function EffectsSection({ video, hasFile, effects: e, remembered, planned, onChange }: Props) {
   const t = useT();
   const w = t.effects;
+  const hasPictureEffects = video !== null && pictureOn(e);
+  const head = (
+    <div className="ed-sec-head-row">
+      <div className="ed-sec-head">
+        <h3>{w.title}</h3>
+        <p className="ed-acc-sub muted">{w.sub}</p>
+      </div>
+      {hasPictureEffects && (
+        <button
+          type="button"
+          className="ed-link blue"
+          onClick={() => onChange({ ...e, crop: null, turn: 0, flipH: false, flipV: false, size: { kind: "source" } })}
+        >
+          {w.allOff}
+        </button>
+      )}
+    </div>
+  );
+
   if (!video) {
     return (
       <div className="ed-section">
-        <p className="ed-acc-sub muted">{w.sub}</p>
+        {head}
         {hasFile && <span className="ed-help">{w.noVideo}</span>}
       </div>
     );
@@ -106,7 +116,8 @@ export function EffectsSection({ video, hasFile, effects: e, remembered, planned
 
   return (
     <div className="ed-section">
-      <p className="ed-acc-sub muted">{w.sub}</p>
+      {head}
+      <hr className="insp-divider" />
 
       <div className="ed-group" role="group" aria-label={w.crop}>
         <div className="ed-fx-line">
@@ -138,6 +149,8 @@ export function EffectsSection({ video, hasFile, effects: e, remembered, planned
         )}
       </div>
 
+      <hr className="insp-divider" />
+
       <div className="ed-group" role="group" aria-label={w.turnFlip}>
         <span className="ed-label">{w.turnFlip}</span>
         <div className="ed-seg tight">
@@ -160,6 +173,8 @@ export function EffectsSection({ video, hasFile, effects: e, remembered, planned
         </div>
         <span className="ed-help">{turnText(t, e)}</span>
       </div>
+
+      <hr className="insp-divider" />
 
       <div className="ed-group" role="group" aria-label={w.size}>
         <span className="ed-label">{w.size}</span>
@@ -214,12 +229,10 @@ function fitUse(t: Messages, f: Fit): string {
   return f === "contain" ? t.effects.containUse : f === "cover" ? t.effects.coverUse : t.effects.stretchUse;
 }
 
-/** An output side as typed: whole, even, in range. */
 function side(n: number): number {
   return Math.max(MIN_SIDE, Math.min(MAX_SIDE, Math.floor(n / 2) * 2));
 }
 
-/** "오른쪽으로 90° · 좌우 뒤집음 — 크롭 상자는 보이는 방향 그대로". */
 function turnText(t: Messages, e: Effects): string {
   const w = t.effects;
   const turn = ((e.turn % 4) + 4) % 4;
@@ -230,7 +243,6 @@ function turnText(t: Messages, e: Effects): string {
   return parts.length ? w.turnNote(parts.join(" · ")) : w.turnNone;
 }
 
-/** What the result will be, from the plan (Rust's numbers). */
 function sizeText(t: Messages, e: Effects, planned: Planned, crop: Size, src: Size): string {
   const w = t.effects;
   const plan = planned.plan;
@@ -247,7 +259,6 @@ function sizeText(t: Messages, e: Effects, planned: Planned, crop: Size, src: Si
       const [pw, ph] = pictureSize(plan, src);
       text = w.resultContain(ow, oh, pw, ph);
     } else text = w.resultCropped(ow, oh);
-    // Enlarged: the picture (not the frame with its bars) is bigger than what it is made from.
     const [pw, ph] = pictureSize(plan, src);
     const from = plan.crop ?? { width: src[0], height: src[1] };
     const [fw, fh] = seenSize([from.width, from.height], plan.turn);

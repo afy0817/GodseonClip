@@ -1,133 +1,153 @@
-/* 작업 큐 screen — layout and colours of the canvas mockup Queue.dc.html. Tokens: src/styles.css.
-   The header is the editor's (TopBar, editor.css). */
+/* Queue workspace — clean neutral dark cards and lists. */
 
-.q-main {
-  width: 100%;
+.q-head-left {
   display: flex;
-  flex-direction: column;
-}
-
-.q-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
-  justify-content: space-between;
-  gap: 0 16px;
-  min-height: var(--bar-h);
-  padding-left: var(--pad-x);
-  background: var(--title-bg);
-  border-bottom: 1px solid var(--title-line);
-}
-
-.q-title {
-  display: flex;
-  align-self: center;
   align-items: baseline;
-  gap: 12px;
+  gap: 10px;
+  min-width: 0;
 }
 
-.q-title h1 {
+.q-head-left h1 {
   margin: 0;
-  font-family: "Space Grotesk", var(--font);
-  font-size: 15px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.q-head-sub {
+  font-size: 12px;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.q-head-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.q-con-label {
+  font-size: 12px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.q-con-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+}
+
+.q-con-seg button {
+  width: 26px;
+  height: 24px;
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.q-con-seg button:hover:not([aria-pressed="true"]) {
+  color: var(--text);
+}
+
+.q-con-seg button[aria-pressed="true"] {
+  background: var(--surface-4);
+  border-color: var(--line-3);
+  color: var(--text);
   font-weight: 600;
 }
 
-.q-sub {
-  color: var(--dim);
-  font-size: 13px;
-}
-
-.q-controls {
+.q-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  padding: 18px 22px 28px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
-  gap: 0;
-  color: var(--dim);
+  flex-direction: column;
+  gap: 14px;
+  background: var(--bg);
 }
 
-.q-controls label {
-  align-self: center;
-  padding: 0 10px;
-  font-size: 13px;
-}
-
-.q-controls .q-select,
-.q-controls .ed-btn {
-  min-height: var(--bar-h);
-}
-
-/* 동시 작업 and 대기 작업 모두 취소: joined cells at the bar's right end. */
-.q-controls .q-select,
-.q-controls .ed-btn {
-  border-top: 0;
-  border-bottom: 0;
-  border-right: 0;
-  border-left: 1px solid var(--title-line);
-}
-
-.q-select {
-  min-height: var(--control-h);
-  padding: 0 12px;
-  background: var(--panel);
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius);
-  color: var(--text);
-  font: inherit;
-}
-
-.q-error {
-  margin: 0;
-  padding: var(--pad-y) var(--pad-x);
-  border-bottom: 1px solid var(--line);
+.q-error-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--red-line);
+  border-radius: var(--r-md);
+  background: var(--red-bg);
 }
 
 .q-section {
   display: flex;
   flex-direction: column;
-  gap: 0;
-}
-
-/* A section's title bar. */
-.q-section > .q-h2,
-.q-section-head {
-  padding: 6px var(--pad-x);
-  background: var(--title-bg);
-  border-bottom: 1px solid var(--title-line);
+  gap: 10px;
 }
 
 .q-section-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 
 .q-h2 {
   margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  color: var(--text-2);
+}
+
+.q-count {
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: var(--surface-3);
+  border: 1px solid var(--line-2);
   color: var(--dim);
+  font-size: 11px;
 }
 
 .q-empty {
   margin: 0;
-  padding: var(--pad-y) var(--pad-x);
-  border-bottom: 1px solid var(--line);
-  color: #8b93a1;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface-1);
+  color: var(--dim);
+  font-size: 12.5px;
 }
 
-/* ---------------------------------------------------------------- running */
+/* Running cards */
+.q-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
 
 .q-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: var(--pad-y) var(--pad-x);
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
-  box-shadow: inset 2px 0 0 #3d74e8;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-2);
+  border-left: 3px solid var(--blue);
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
 }
 
 .q-card-top {
@@ -135,13 +155,13 @@
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px 24px;
+  gap: 10px 20px;
 }
 
 .q-card-info {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
 }
 
@@ -149,12 +169,12 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px 10px;
+  gap: 5px 8px;
   min-width: 0;
 }
 
 .q-card .q-names {
-  font-size: 15px;
+  font-size: 14px;
 }
 
 .q-names b,
@@ -163,40 +183,35 @@
 }
 
 .q-arrow {
-  color: #8b93a1;
+  color: var(--dim-2);
 }
 
 .q-out {
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--text-2);
   overflow-wrap: anywhere;
-}
-
-.q-card .q-out {
-  font-size: 14px;
 }
 
 .q-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
 }
 
 .q-tag {
-  padding: 2px 8px;
-  border-radius: var(--radius);
-  background: #1f2533;
+  padding: 2px 7px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-xs);
+  background: var(--surface-3);
   color: var(--text-2);
-  font-size: 12px;
+  font-size: 11.5px;
 }
 
-.q-card-actions {
+.q-card-actions,
+.q-row-actions {
   display: flex;
-}
-
-.q-card-actions .ed-btn + .ed-btn,
-.q-row-actions .ed-btn + .ed-btn {
-  border-left: 0;
+  align-items: center;
+  gap: 6px;
 }
 
 .q-progress-block {
@@ -206,85 +221,84 @@
 }
 
 .q-bar {
-  height: 8px;
+  height: 7px;
   background: var(--bg);
-  border-radius: var(--radius);
+  border-radius: 99px;
   overflow: hidden;
 }
 
 .q-bar > div {
   height: 100%;
-  background: #3d74e8;
-  border-radius: var(--radius);
+  background: var(--blue);
+  border-radius: 99px;
   transition: width 0.3s linear;
 }
 
 .q-stats {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 24px;
-  font-size: 13px;
-  color: var(--text-2);
-}
-
-.q-stats .q-estimate {
-  color: #8b93a1;
+  gap: 6px 20px;
+  font-size: 12px;
+  color: var(--dim);
 }
 
 .q-stats b {
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text);
 }
 
 .q-log {
   flex-basis: 100%;
   margin: 0;
-  padding: var(--pad-y) var(--pad-x);
-  background: #0a0c10;
+  padding: 10px 12px;
+  background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--r-md);
   font-family: var(--mono);
-  font-size: 12px;
-  line-height: 1.7;
+  font-size: 11.5px;
+  line-height: 1.65;
   color: var(--text-2);
   white-space: pre-wrap;
   word-break: break-all;
-  max-height: 320px;
+  max-height: 280px;
   overflow: auto;
 }
 
-/* ---------------------------------------------------------------- lists */
-
+/* Waiting & Finished lists */
 .q-list {
   margin: 0;
   padding: 0;
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 0;
+  gap: 6px;
 }
 
 .q-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 16px;
-  padding: 4px 8px 4px var(--pad-x);
-  border-bottom: 1px solid var(--line);
+  gap: 8px 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
 }
 
 .q-num {
+  min-width: 22px;
   font-size: 12px;
-  color: #8b93a1;
+  color: var(--dim);
+  text-align: center;
 }
 
 .q-row-main {
-  flex: 1 1 320px;
+  flex: 1 1 280px;
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 10px;
+  gap: 4px 8px;
 }
 
 .q-row-main.col {
@@ -295,75 +309,65 @@
 }
 
 .q-row-main.col > .mono {
-  font-size: 13px;
+  font-size: 12.5px;
   overflow-wrap: anywhere;
 }
 
 .q-desc {
+  font-size: 12px;
   color: var(--dim);
 }
 
-.q-row-actions {
-  display: flex;
-  align-items: center;
-  gap: 0;
-}
-
 .q-icon {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: var(--control-h);
-  height: var(--control-h);
-  border: none;
-  border-radius: var(--radius);
-  background: transparent;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
   color: var(--dim);
   cursor: pointer;
 }
 
 .q-icon:hover:not(:disabled) {
-  background: #1f2533;
+  background: var(--surface-3);
   color: var(--text);
 }
 
 .q-icon:disabled {
-  color: #4a5160;
+  opacity: 0.35;
   cursor: not-allowed;
 }
 
 .q-state {
-  display: flex;
-  color: var(--blue);
+  display: inline-flex;
+  color: var(--green);
 }
 
 .q-row.failed {
-  background: #1a1412;
+  border-color: var(--red-line);
+  background: var(--red-bg);
 }
 
 .q-row.failed .q-state {
-  color: #ff8a3d;
+  color: var(--red);
 }
 
 .q-row.failed .q-desc {
-  color: #d9cfc6;
+  color: #f3cbc3;
 }
 
 .q-row.canceled .q-state {
-  color: #8b93a1;
+  color: var(--dim);
 }
 
 .q-note {
-  color: var(--orange);
+  color: var(--amber);
 }
 
 .ed-btn.bad {
-  border-color: var(--orange-line);
-  color: #ffd2b3;
-}
-
-.q button:focus-visible,
-.q select:focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: 2px;
+  border-color: var(--red-line);
+  color: #ffb8ac;
 }

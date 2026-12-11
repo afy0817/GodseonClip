@@ -1,10 +1,12 @@
+import { useEffect, useState } from "react";
 import { useT } from "../../lib/i18n/I18n";
 import type { Messages } from "../../lib/i18n/ko";
 import { say } from "../../lib/i18n/text";
-import { formatTime } from "../../lib/time";
+import { formatTime, parseTime } from "../../lib/time";
 import { type Range, total } from "./cutList";
 import { CloseIcon, InfoIcon, PlusIcon, TrashIcon } from "./icons";
 import { type LosslessCutPreview, removalOutcomes } from "./losslessCut";
+import type { TrimEdge } from "./trimHandles";
 
 /** Start / end marked with I · O in 구간 제거 mode, not yet added. */
 export interface Marks {
@@ -15,47 +17,49 @@ export interface Marks {
 export const NO_MARKS: Marks = { start: null, end: null };
 
 interface Props {
-  /** A file with video is open. */
   enabled: boolean;
-  /** The open file has no video track (구간 제거 needs one, lossless or precise). */
   noVideo: boolean;
   duration: number;
   removed: Range[];
-  /** What stays (cutList.keepFromRemoved). */
   keep: Range[];
   selected: number | null;
   marks: Marks;
-  /** What 추가 (A) will add now, and whether it comes from the marks or the playhead. */
   next: { range: Range; fromMarks: boolean } | null;
   now: number;
   onSelect: (index: number) => void;
   onDelete: (index: number) => void;
   onAdd: () => void;
   onClearMarks: () => void;
-  /** What a lossless export does (every piece from its keyframe); null when exporting precisely. */
+  onEditCut: (index: number, edge: TrimEdge, value: number) => void;
   lossless: LosslessCutPreview | null;
-  /** The source has B-frames: each lossless piece can end a few frames past its OUT. */
   bFrames: boolean;
-  /** Switch the export to 정밀; null while it cannot be chosen (no video, exporting). */
   onPrecise: (() => void) | null;
 }
 
-/** 구간 제거 mode (canvas mockup Editor.dc.html): the ranges to remove and what is left. */
+/** Cut mode inspector: ranges to remove, direct start/end editing for the selected range, and summary. */
 export function CutSection(props: Props) {
-  const { enabled, noVideo, duration, removed, keep, selected, marks, next, now, onSelect, onDelete, onAdd, onClearMarks, lossless, bFrames, onPrecise } = props;
-  // Lossless (once something is removed): the pieces start at their keyframes, so what stays is a
-  // little longer. With nothing removed the one "piece" is the whole file: nothing to explain yet.
+  const { enabled, noVideo, duration, removed, keep, selected, marks, next, now, onSelect, onDelete, onAdd, onClearMarks, onEditCut, lossless, bFrames, onPrecise } = props;
   const copied = lossless && removed.length > 0 && lossless.pieces.length > 0 ? lossless : null;
   const kept = copied ? copied.length : total(keep);
   const pieces = copied ? copied.pieces.length : keep.length;
   const marked = marks.start !== null || marks.end !== null;
   const outcomes = copied ? removalOutcomes(removed, copied) : null;
   const notRemoved = outcomes ? outcomes.flatMap((o, i) => (o.kept ? [i + 1] : [])) : [];
+  const sel = selected !== null ? removed[selected] : undefined;
+  const [badTime, setBadTime] = useState(false);
   const t = useT();
   const w = t.cut;
+
+  useEffect(() => {
+    setBadTime(false);
+  }, [selected, sel?.start, sel?.end]);
+
   return (
     <div className="ed-section">
-      <p className="ed-acc-sub muted">{w.sub}</p>
+      <div className="ed-sec-head">
+        <h3>{w.title}</h3>
+        <p className="ed-acc-sub muted">{w.sub}</p>
+      </div>
 
       {removed.length > 0 ? (
         <ol className="ed-cuts" aria-label={w.listLabel}>
@@ -101,6 +105,31 @@ export function CutSection(props: Props) {
         )
       )}
 
+      {sel && selected !== null && (
+        <div className="ed-cut-edit" role="group" aria-label={w.editSelected(selected + 1)}>
+          <span className="ed-label">{w.editSelected(selected + 1)}</span>
+          <div className="ed-time-grid">
+            <CutTimeField
+              label={t.masks.start}
+              value={sel.start}
+              max={duration}
+              enabled={enabled}
+              onCommit={(v) => onEditCut(selected, "start", v)}
+              onBad={setBadTime}
+            />
+            <CutTimeField
+              label={t.masks.end}
+              value={sel.end}
+              max={duration}
+              enabled={enabled}
+              onCommit={(v) => onEditCut(selected, "end", v)}
+              onBad={setBadTime}
+            />
+          </div>
+          {badTime && <span className="warn-text small">{t.trim.badTime}</span>}
+        </div>
+      )}
+
       {marked && (
         <div className="ed-mark-row">
           <span className="ed-label">{w.marked}</span>
@@ -117,6 +146,8 @@ export function CutSection(props: Props) {
         <PlusIcon />
         {next?.fromMarks ? w.addMarked(formatTime(next.range.start), formatTime(next.range.end)) : w.addAtPlayhead(formatTime(now))}
       </button>
+
+      <hr className="insp-divider" />
 
       <dl className="ed-sum mono">
         <dt>{w.original}</dt>
@@ -160,6 +191,74 @@ export function CutSection(props: Props) {
         </div>
       )}
     </div>
+  );
+}
+
+function CutTimeField({
+  label,
+  value,
+  max,
+  enabled,
+  onCommit,
+  onBad,
+}: {
+  label: string;
+  value: number;
+  max: number;
+  enabled: boolean;
+  onCommit: (t: number) => void;
+  onBad: (bad: boolean) => void;
+}) {
+  const [draft, setDraft] = useState(formatTime(value));
+  const [bad, setBad] = useState(false);
+
+  useEffect(() => {
+    setDraft(formatTime(value));
+    setBad(false);
+  }, [value]);
+
+  const setInvalid = (next: boolean) => {
+    setBad(next);
+    onBad(next);
+  };
+
+  const commit = () => {
+    const parsed = parseTime(draft);
+    if (parsed === null) {
+      setInvalid(true);
+      return;
+    }
+    const clamped = Math.max(0, Math.min(max, parsed));
+    setInvalid(false);
+    setDraft(formatTime(clamped));
+    if (Math.abs(clamped - value) > 1e-6) onCommit(clamped);
+  };
+
+  return (
+    <label className="ed-field">
+      <span>{label}</span>
+      <input
+        type="text"
+        className="ed-input"
+        value={draft}
+        disabled={!enabled}
+        spellCheck={false}
+        inputMode="decimal"
+        aria-invalid={bad}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          if (bad) setInvalid(false);
+        }}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit();
+          else if (e.key === "Escape") {
+            setDraft(formatTime(value));
+            setInvalid(false);
+          }
+        }}
+      />
+    </label>
   );
 }
 

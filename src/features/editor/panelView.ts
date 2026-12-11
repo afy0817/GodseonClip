@@ -1,50 +1,24 @@
-// Vertical accordion model for the editor side panel: cut ranges (cut mode only), picture effects,
-// masks (mosaic · blur), overlays (PiP) and export settings. Each section expands or collapses on
-// its own above the fixed export footer; trim start/end lives in the range bar above the timeline.
+// 5-tab inspector model for the editor side panel: range (trim / cut mode switch + inputs),
+// picture (crop · rotate · flip · output size), masks (mosaic · blur), overlays (PIP) and export.
 
 import type { Effects } from "../../lib/ipc";
 // `.ts` so Node runs this module in `npm run test:ts` (panelView.test.ts).
 import { isNone } from "./effects.ts";
 
-export type PanelSection = "range" | "picture" | "masks" | "overlays" | "export";
+export type PanelTab = "range" | "picture" | "masks" | "overlays" | "export";
 
-export type PanelOpen = Record<PanelSection, boolean>;
+export const PANEL_TABS: readonly PanelTab[] = ["range", "picture", "masks", "overlays", "export"];
 
-export const ALL_SECTIONS: readonly PanelSection[] = ["range", "picture", "masks", "overlays", "export"];
+/** What a tab holds: a count, "on", or nothing. */
+export type TabBadge = number | "on" | null;
 
-export const TRIM_SECTIONS: readonly PanelSection[] = ["picture", "masks", "overlays", "export"];
-
-export const DEFAULT_PANEL_OPEN: PanelOpen = {
-  range: true,
-  picture: false,
-  masks: false,
-  overlays: false,
-  export: true,
-};
-
-/** What a collapsed or expanded section holds: a count, "on", or nothing. */
-export type SectionBadge = number | "on" | null;
-
-/** Sections shown in the right drawer: trim mode edits start/end above the timeline, cut mode keeps the list. */
-export function visibleSections(cutMode: boolean): readonly PanelSection[] {
-  return cutMode ? ALL_SECTIONS : TRIM_SECTIONS;
-}
-
-export function toggleSection(open: PanelOpen, section: PanelSection): PanelOpen {
-  return { ...open, [section]: !open[section] };
-}
-
-export function openSection(open: PanelOpen, section: PanelSection): PanelOpen {
-  return open[section] ? open : { ...open, [section]: true };
-}
-
-/** Picture effects of the picture section (crop · rotate · flip · output size), excluding masks and overlays. */
+/** Picture effects of the picture tab (crop · rotate · flip · output size), excluding masks and PIP. */
 export function pictureOn(e: Effects): boolean {
   return !isNone({ ...e, masks: [], overlays: [] });
 }
 
-/** The badge on each section header: cut ranges, picture on, mask boxes, overlay files. */
-export function sectionBadges(cutMode: boolean, removed: number, effects: Effects): Record<PanelSection, SectionBadge> {
+/** The badge on each tab: cut ranges, picture on, mask boxes, PIP items. */
+export function tabBadges(cutMode: boolean, removed: number, effects: Effects): Record<PanelTab, TabBadge> {
   return {
     range: cutMode && removed > 0 ? removed : null,
     picture: pictureOn(effects) ? "on" : null,
@@ -54,20 +28,20 @@ export function sectionBadges(cutMode: boolean, removed: number, effects: Effect
   };
 }
 
-/** The section ArrowDown · ArrowUp (wrapping) or Home · End move focus to; null for any other key. */
-export function nextSection(sections: readonly PanelSection[], current: PanelSection, key: string): PanelSection | null {
-  const i = sections.indexOf(current);
-  if (i < 0 || sections.length === 0) return null;
-  const n = sections.length;
+/** The tab ArrowRight · ArrowLeft (wrapping) or Home · End move to; null for any other key. */
+export function nextTab(current: PanelTab, key: string): PanelTab | null {
+  const i = PANEL_TABS.indexOf(current);
+  if (i < 0) return null;
+  const n = PANEL_TABS.length;
   switch (key) {
-    case "ArrowDown":
-      return sections[(i + 1) % n];
-    case "ArrowUp":
-      return sections[(i + n - 1) % n];
+    case "ArrowRight":
+      return PANEL_TABS[(i + 1) % n];
+    case "ArrowLeft":
+      return PANEL_TABS[(i + n - 1) % n];
     case "Home":
-      return sections[0];
+      return PANEL_TABS[0];
     case "End":
-      return sections[n - 1];
+      return PANEL_TABS[n - 1];
     default:
       return null;
   }

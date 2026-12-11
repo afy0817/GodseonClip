@@ -1,6 +1,4 @@
-// 진단: the Phase 0 verification screen, for checking a new OS or machine. Reached from the bottom
-// of the FFmpeg settings screen; FFmpeg is found and set there (App) — this screen only shows which
-// one it uses.
+// Diagnostics (Phase 0 verification): embeddable inside Settings -> System Diagnostics tab.
 
 import { useEffect, useMemo, useState } from "react";
 import { EncoderPanel } from "./EncoderPanel";
@@ -17,11 +15,11 @@ interface Props {
   platform: PlatformInfo | null;
   locate: LocateResult | null;
   locating: boolean;
-  /** Back to the FFmpeg settings (finding · setting FFmpeg lives there). */
   onOpenSetup: () => void;
+  embedded?: boolean;
 }
 
-export function DiagnosticsScreen({ platform, locate, locating, onOpenSetup }: Props) {
+export function DiagnosticsScreen({ platform, locate, locating, onOpenSetup, embedded = false }: Props) {
   const t = useT();
   const w = t.diag;
   const [encoders, setEncoders] = useState<EncoderReport | null>(null);
@@ -39,8 +37,6 @@ export function DiagnosticsScreen({ platform, locate, locating, onOpenSetup }: P
 
   const info = locate?.info ?? null;
   const ready = !!info?.meetsMinimum;
-
-  // Encoder results belong to the FFmpeg they were measured with.
   const ffmpegPath = ready ? info!.ffmpegPath : null;
   useEffect(() => setEncoders(null), [ffmpegPath]);
 
@@ -71,78 +67,67 @@ export function DiagnosticsScreen({ platform, locate, locating, onOpenSetup }: P
     }
   };
 
-  return (
-    <div className="app">
-      <header className="top">
-        <div className="brand">
-          <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="3" y="5" width="18" height="14" rx="2" />
-            <path d="M9 5v14M15 5v14" />
-          </svg>
-          <span>Godseon</span>
-          <span className="badge">{t.setup.diag}</span>
-        </div>
-        <div className="btn-row">
-          <span className="muted small mono">{platform ? `${platform.os} · ${platform.arch}` : ""}</span>
-          <button className="btn primary" onClick={onOpenSetup}>
-            {w.back}
+  const body = (
+    <div className="st-diag-stack">
+      <p className="intro">{w.intro}</p>
+      <section className="panel" aria-labelledby="ffmpeg-title">
+        <div className="panel-head">
+          <h2 id="ffmpeg-title">1 · FFmpeg</h2>
+          <button type="button" className="btn" onClick={onOpenSetup}>
+            {w.toSetup}
           </button>
         </div>
-      </header>
-
-      <main className="content">
-        <p className="intro">{w.intro}</p>
-        <section className="panel" aria-labelledby="ffmpeg-title">
-          <div className="panel-head">
-            <h2 id="ffmpeg-title">1 · FFmpeg</h2>
-            <button className="btn" onClick={onOpenSetup}>
-              {w.toSetup}
-            </button>
-          </div>
-          <p className={ready ? "ok-text" : "warn-text"} role="status">
-            {locating && !ready
-              ? t.setup.searching
-              : ready && info
-                ? w.ffmpegReady(
-                    `FFmpeg ${info.release ?? info.version} · ${sourceLabel(t, info.source)} · libavcodec ${info.libavcodecMajor ?? "?"}`,
-                    locate?.minVersion ?? "6.0",
-                  )
-                : w.ffmpegMissing(locate?.problem ? say(t, locate.problem) : "")}
+        <p className={ready ? "ok-text" : "warn-text"} role="status">
+          {locating && !ready
+            ? t.setup.searching
+            : ready && info
+              ? w.ffmpegReady(
+                  `FFmpeg ${info.release ?? info.version} · ${sourceLabel(t, info.source)} · libavcodec ${info.libavcodecMajor ?? "?"}`,
+                  locate?.minVersion ?? "6.0",
+                )
+              : w.ffmpegMissing(locate?.problem ? say(t, locate.problem) : "")}
+        </p>
+        {ready && info && (
+          <p className="mono small muted">
+            {info.ffmpegPath} · ffprobe {info.ffprobePath}
           </p>
-          {ready && info && (
-            <p className="mono small muted">
-              {info.ffmpegPath} · ffprobe {info.ffprobePath}
-            </p>
-          )}
-        </section>
-        <EncoderPanel enabled={ready} busy={encBusy} report={encoders} error={encError} onRun={runEncoders} />
-        <MediaPanel
-          enabled={ready}
-          busy={probeBusy}
-          probe={probe}
-          error={probeError}
-          playback={playback}
-          matrix={matrix}
-          frameCallback={frameCallback}
-          onOpen={openFile}
-          onPlayback={setPlayback}
-          onProxyNote={setProxyNote}
-          onTimelineNote={setTimelineNote}
-        />
-        <TrimPanel enabled={ready} probe={probe} onFinished={setTrim} />
-        <ReportPanel
-          platform={platform}
-          locate={locate}
-          encoders={encoders}
-          probe={probe}
-          playback={playback}
-          matrix={matrix}
-          frameCallback={frameCallback}
-          trim={trim}
-          proxy={proxyNote}
-          timeline={timelineNote}
-        />
-      </main>
+        )}
+      </section>
+      <EncoderPanel enabled={ready} busy={encBusy} report={encoders} error={encError} onRun={runEncoders} />
+      <MediaPanel
+        enabled={ready}
+        busy={probeBusy}
+        probe={probe}
+        error={probeError}
+        playback={playback}
+        matrix={matrix}
+        frameCallback={frameCallback}
+        onOpen={openFile}
+        onPlayback={setPlayback}
+        onProxyNote={setProxyNote}
+        onTimelineNote={setTimelineNote}
+      />
+      <TrimPanel enabled={ready} probe={probe} onFinished={setTrim} />
+      <ReportPanel
+        platform={platform}
+        locate={locate}
+        encoders={encoders}
+        probe={probe}
+        playback={playback}
+        matrix={matrix}
+        frameCallback={frameCallback}
+        trim={trim}
+        proxy={proxyNote}
+        timeline={timelineNote}
+      />
+    </div>
+  );
+
+  if (embedded) return body;
+
+  return (
+    <div className="app">
+      <main className="content">{body}</main>
     </div>
   );
 }

@@ -30,12 +30,12 @@ Godseon Clip is a desktop app that **trims video losslessly in seconds** or **cu
   - [4. GIF · frame rate](#4-gif--frame-rate)
   - [5. Picture effects — crop · rotate · output size](#5-picture-effects--crop--rotate--output-size)
   - [6. Mosaic · blur](#6-mosaic--blur)
-  - [7. Picture in picture · logo](#7-picture-in-picture--logo)
+  - [7. PIP — video · logo](#7-pip--video--logo)
   - [8. Batch convert + estimated size](#8-batch-convert--estimated-size)
   - [9. Queue · notifications](#9-queue--notifications)
-  - [10. FFmpeg settings](#10-ffmpeg-settings)
+  - [10. Settings · About](#10-settings--about)
   - [11. Korean / English](#11-korean--english)
-  - [12. Right-click convert](#12-right-click-convert)
+  - [12. Right-click & Open With](#12-right-click--open-with)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Originals and output files](#originals-and-output-files)
 - [Development](#development)
@@ -58,10 +58,10 @@ Godseon Clip is a desktop app that **trims video losslessly in seconds** or **cu
 | Picture effects | Crop (fixed ratios) · 90° rotation · mirror / upside down · output size (1080p · 720p · 480p · custom) |
 | Mosaic · blur | Up to 20 boxes, each with its kind · strength · time range |
 | Picture in picture · logo | Up to 4 videos or images (PNG transparency too): position · size · opacity · time · mixed sound |
-| Batch convert | Files and folders (with subfolders) to H.264 · H.265 · AV1 · VP9 at once, with estimated sizes and savings first |
+| Batch convert | Files and folders (with subfolders) to H.264 · H.265 · AV1 · VP9 at once, with estimated sizes, savings, and draggable column widths |
 | Right-click convert | Right-click videos in Explorer or the Finder → “Convert with Godseon Clip” → a small window converts them with the ★ starred preset (Windows · macOS) |
 | Queue | Exports and conversions all go to one queue, 1–4 parallel jobs, reorder · cancel · restart · FFmpeg log |
-| Preview | Thumbnail · waveform · keyframe timeline; files the web view can't play (MKV on macOS…) get a 540p proxy automatically |
+| Preview | Thumbnail · waveform · keyframe timeline with 1–10× zoom and viewport navigator slider; files the web view can't play (MKV on macOS…) get a 540p proxy automatically |
 
 ## Before you start: install FFmpeg
 
@@ -103,39 +103,40 @@ pnpm run tauri build --debug --bundles app     # quick macOS debug .app only
 
 ## How to use
 
-The header at the top switches between **Trim · Cut out · Batch convert · Notifications · Queue · Open File · Settings**.
+The left rail switches between **Edit · Batch · Queue · Settings**. The single top header holds **Open File**, the current filename (hover for resolution · codec · size · keyframe details), the **Editing / Result** toggle, and the live **Activity** pill (notifications).
 
-Enter **start and end times** directly in the bar above the timeline, and expand or collapse vertical sections in the editor's right drawer: **Cut out (in Cut out mode) · Picture · Mosaic · Blur · Picture in picture · Export**. Each header shows a count or indicator badge when it holds settings, and picking or dragging a range or box on the picture or timeline expands its section automatically. The result name and **Export** button stay pinned at the bottom of the drawer.
+The editor's right inspector has five tabs — **Range · Picture · Mask · PIP | Export** — with counts or indicator dots whenever a tab holds settings. Picking or dragging a range or box on the picture or timeline switches to its tab automatically, and the export summary (**Configure**), estimated size, output filename, and **Export** button stay pinned in the bottom dock.
 
 ### 1. Open a file
 
 Click **Open File** in the header, or drop a video from Finder or Explorer onto the window. Anything FFmpeg reads works — MP4 · MOV · MKV · WebM and more.
 
-- The timeline under the player shows **thumbnails · audio waveform · keyframes**. Widen it with the Zoom slider.
+- Hover over the filename (or its `i` icon) in the header to inspect resolution, frame rate, video/audio codecs, file size, duration, and keyframe count in a popover.
+- The timeline under the player shows **thumbnails · audio waveform · keyframes**. Use the **Zoom (1–10×)** slider to inspect frames closely, and pan smoothly with the **Viewport** navigator slider below the timeline (or click **Fit** to reset to 1×).
 - Files the web view can't play directly (MKV on macOS and so on) get a 540p proxy for playback automatically. Exports always use the original.
 
 ### 2. Trim
 
 ![Trim: IN / OUT → Precise · H.265 → Export](docs/images/trim.gif)
 
-1. Click the timeline or play, and press <kbd>I</kbd> where the part to keep starts and <kbd>O</kbd> where it ends. You can also drag the IN · OUT handles on the timeline or type start and end times in the bar above the timeline. <kbd>←</kbd> <kbd>→</kbd> move one frame, <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> one second.
-2. Pick a mode in the right drawer's **Export** section.
+1. **Trim** is selected by default in the right inspector's **Range** tab. Click the timeline or play, and press <kbd>I</kbd> where the part to keep starts and <kbd>O</kbd> where it ends. You can also drag the IN · OUT handles on the timeline or type start and end times directly in the **Range** tab. <kbd>←</kbd> <kbd>→</kbd> move one frame, <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> one second.
+2. Pick a mode in the right inspector's **Export** tab (or click **Configure** in the bottom dock).
    - **Lossless** — copies the streams without re-encoding. Even 4K × 10 minutes takes about a second, but the start snaps to a keyframe. MP4 · MOV get an edit list so playback starts at the IN frame.
    - **Precise** — cuts exactly from the IN frame to the frame just before OUT, and re-encodes.
-   **Simple · Advanced** in the section's header bar: Simple sets things up from one “What's it for?” card (As it is · Messaging · social · Small file · WebM for the web · GIF · Archive quality); Advanced shows every setting below and saves the current ones as a **Preset** under a name — pick, rename, delete (the last mode is remembered).
-3. Video codec: **Original** (stream copy) · **H.264** · **H.265** · **AV1** · **VP9** (WebM, Opus sound) · **GIF** ([below](#4-gif--frame-rate)). Choosing any codec but Original or turning on a picture effect switches the mode to Precise. Precise also has a **Resolution** cap (Original · 1080p · 720p, never upscaled) and **10-bit** (H.265 · AV1 · VP9). Quality is **High** (for keeping) · **Balanced** (default) · **Small** (for sharing) — values tuned with VMAF so every encoder gives the same quality. Precise can also adjust **Speed** (0.5× · 1× · 1.5× · 2× · 4× · Custom 0.25×–8×, keeping audio pitch) and bring the **Frame rate** down. **Sound** is Keep / Remove — Remove saves the result without an audio track (Lossless and Precise alike; sound from a video put on top isn't mixed in either).
-4. The **Size** line at the bottom of the panel shows the original → estimated result size and savings (Lossless: by the length kept; Precise: three 10-second parts of the result test-encoded with the same settings).
+   **Simple · Advanced** in the tab header: Simple sets things up from one “What's it for?” card (As it is · Messaging · social · Small file · WebM for the web · GIF · Archive quality); Advanced shows every setting below and saves the current ones as a **Preset** under a name — pick, rename, delete (the last mode is remembered).
+3. Video codec: **Original** (stream copy) · **H.264** · **H.265** · **AV1** · **VP9** (WebM, Opus sound) · **GIF** ([below](#4-gif--frame-rate)). Choosing any codec but Original or turning on a picture effect switches the mode to Precise. Precise also has a **Resolution** cap (Original · 1080p · 720p, never upscaled) and **10-bit** (H.265 · AV1 · VP9). Quality is **High** (for keeping) · **Balanced** (default) · **Small** (for sharing) — values tuned with VMAF so every encoder gives the same quality. Precise can also adjust **Speed** (0.5× · 1× · 1.5× · 2× · 4× · Custom 0.25×–8×, keeping audio pitch) and bring the **Frame rate** down. **Sound** is Keep / Remove — Remove saves the result without an audio track (Lossless and Precise alike; sound from a PIP video isn't mixed in either).
+4. The bottom export dock shows the original → estimated result size and savings (Lossless: by the length kept; Precise: three 10-second parts of the result test-encoded with the same settings).
 5. **Export** adds a job to the queue, and you can open another file right away. The result is saved next to the original as `name_trim_h265.mp4` and so on.
 
 ### 3. Cut out
 
 ![Cut out: removing the ad scene](docs/images/cut.gif)
 
-Choose **Cut out** in the header to mark several parts to remove.
+Switch to **Cut out** inside the right inspector's **Range** tab to mark several parts to remove.
 
-1. Press <kbd>I</kbd> where a part to remove starts and <kbd>O</kbd> where it ends (or type start and end times in the bar above the timeline), then press <kbd>A</kbd> to add it (or the add button in the right drawer's **Cut out** section). Parts to remove are hatched on the timeline.
-2. Drag a part's edges on the timeline to adjust it, or select a part to edit its start and end directly in the bar above the timeline. Pick a part in the drawer list to jump to its start, and press <kbd>Delete</kbd> to remove it. Overlapping parts are merged automatically.
-3. The summary under the list shows original · removed · result lengths. A Precise export cuts every kept part frame-accurately and joins them. Lossless works too, but a short part with no keyframe inside can't be removed, and kept parts may start at the keyframe before — the panel tells you the difference beforehand.
+1. Press <kbd>I</kbd> where a part to remove starts and <kbd>O</kbd> where it ends (or type start and end times in the **Range** tab), then press <kbd>A</kbd> (or click **Add Part to Remove**). Parts to remove are hatched on the timeline.
+2. Drag a part's edges on the timeline to adjust it, or select a part to edit its start and end directly in the selected-range card in the **Range** tab. Pick a part in the list to jump to its start, and press <kbd>Delete</kbd> to remove it. Overlapping parts are merged automatically.
+3. The summary inside the tab shows original · removed · result lengths. A Precise export cuts every kept part frame-accurately and joins them. Lossless works too, but a short part with no keyframe inside can't be removed, and kept parts may start at the keyframe before — the panel tells you the difference beforehand.
 
 ### 4. GIF · frame rate
 
@@ -152,12 +153,12 @@ Precise exports to H.264 · H.265 · AV1 can bring the **Frame rate** down too �
 
 ![Crop 9:16 → move the box → Result view](docs/images/effects.gif)
 
-The drawer's **Picture** section. Turning on an effect switches the export to Precise (picking Lossless turns effects off; the box you drew is remembered).
+The right inspector's **Picture** tab. Turning on an effect switches the export to Precise (picking Lossless turns effects off; the box you drew is remembered).
 
 - **Crop** — turning it on puts a box on the picture. Drag the box to move it and its corner · edge handles to resize. Ratios: Free · 16:9 · 9:16 · 1:1 · 4:3, or type X · Y · Width · Height (kept even).
 - **Rotate · flip** — 90° left / right, Mirror, Upside down.
 - **Output size** — Original · 1080p · 720p · 480p (short side, never enlarged) or Custom W × H with Fit (black bars) / Fill (edges cut) / Stretch.
-- The **Editing / Result** buttons at the top right of the stage preview exactly what will be exported.
+- The **Editing / Result** toggle in the top header previews exactly what will be exported.
 
 ### 6. Mosaic · blur
 
@@ -165,23 +166,23 @@ The drawer's **Picture** section. Turning on an effect switches the export to Pr
 
 For faces, license plates, personal details and anything else to hide.
 
-1. **Add a box to hide** in the drawer's **Mosaic · Blur** section puts a box in the middle of the picture (up to 20). Drag it into place and resize it with the handles.
+1. **Add a box to hide** in the right inspector's **Mask** tab puts a box in the middle of the picture (up to 20). Drag it into place and resize it with the handles.
 2. Pick each box's kind (**Mosaic** squares / **Blur** soft) and **Strength** (1–100, relative to the picture's short side so it looks the same at any resolution).
 3. **Start · End** hide it only in that range. Use the panel's “Playhead” buttons, or drag the ends on the timeline's **Hide** lane. Trimming or cutting out keeps the boxes on the right result times.
 
 The editing view previews it close to the real result.
 
-### 7. Picture in picture · logo
+### 7. PIP — video · logo
 
-![PiP video position · size · opacity · sound, and a logo image](docs/images/pip.gif)
+![PIP video position · size · opacity · sound, and a logo image](docs/images/pip.gif)
 
 Lay up to 4 other videos (picture in picture) or images (logo · watermark, PNG transparency too) over the picture.
 
-1. **Put a video or image on top** in the drawer's **Picture in picture** section and pick a file; it lands at the bottom right.
+1. Click **Add PIP** in the right inspector's **PIP** tab and pick a file; it lands at the bottom right.
 2. Move it with the five **Position** presets (↖ ↗ ● ↙ ↘) or by dragging, and resize it from a corner (its own ratio is kept). Set its **Opacity**.
-3. Set **Start · End** and, for a video, where in it to start. A video shorter than its range disappears when it ends. It can also be dragged on the timeline's **On top** lane.
+3. Set **Start · End** and, for a video, its **PIP video start offset**. A video shorter than its range disappears when it ends. It can also be dragged on the timeline's **PIP** lane.
 4. A video's sound is off by default; **Mix its sound** adds it at the chosen **Volume** for that range only (not when the export removes the sound).
-5. Overlays stay upright in the result even when the picture is rotated or flipped.
+5. PIP items stay upright in the result even when the picture is rotated or flipped.
 
 ### 8. Batch convert + estimated size
 
@@ -189,10 +190,10 @@ Lay up to 4 other videos (picture in picture) or images (logo · watermark, PNG 
 
 ![Batch convert screen](docs/images/convert.png)
 
-**Batch convert** in the header converts many files to H.264 · H.265 · AV1 · VP9 at once.
+**Batch** in the left rail converts many files to H.264 · H.265 · AV1 · VP9 at once.
 
-1. **Add Files · Add Folders**, or drop them. Folders are searched for videos including subfolders (up to 1000).
-2. Set things up on the right. **Simple** is one of four cards (Messaging · social · Small file · WebM for the web · Archive quality); **Advanced** sets output codec (H.264 · H.265 · AV1 · VP9) · encoder (Auto = hardware first, CPU if it fails · or a specific one) · quality · container (MP4 · MKV · MOV for H.264 · H.265, MP4 · MKV · WebM for AV1, WebM · MKV for VP9) · resolution (scale down to 1080 / 720 short side) · speed (0.5× · 1× · 1.5× · 2× · 4× · Custom 0.25×–8×) · frame rate (bring down to 60 / 30 / 24 fps) · audio · 10-bit · skip files already in the output codec · save location · name ending (`_h264` · `_h265` · `_av1` · `_vp9` by default), and saves them as a **Preset**. The **★** next to a preset makes it the starred preset that [right-click convert](#12-right-click-convert) uses.
+1. **Add Files · Add Folders**, or drop them. Folders are searched for videos including subfolders (up to 1000). Drag any table column divider to resize columns (double-click to reset).
+2. Set things up on the right. **Simple** is one of four cards (Messaging · social · Small file · WebM for the web · Archive quality); **Advanced** sets output codec (H.264 · H.265 · AV1 · VP9) · encoder (Auto = hardware first, CPU if it fails · or a specific one) · quality · container (MP4 · MKV · MOV for H.264 · H.265, MP4 · MKV · WebM for AV1, WebM · MKV for VP9) · resolution (scale down to 1080 / 720 short side) · speed (0.5× · 1× · 1.5× · 2× · 4× · Custom 0.25×–8×) · frame rate (bring down to 60 / 30 / 24 fps) · audio · 10-bit · skip files already in the output codec · save location · name ending (`_h264` · `_h265` · `_av1` · `_vp9` by default), and saves them as a **Preset**. The **★** next to a preset makes it the starred preset that [Right-click & Open With](#12-right-click--open-with) uses.
 3. The **Est. size** column fills in file by file: three 10-second parts (at 1/6 · 1/2 · 5/6) are test-encoded with the same settings (the whole file if it's 45 s or shorter), and the total below shows the savings. Tests pause while the queue runs and run again when settings change.
 4. **Start Converting** makes one queue job per file, and each row's status follows its job.
 
@@ -200,38 +201,38 @@ Lay up to 4 other videos (picture in picture) or images (logo · watermark, PNG 
 
 ![Queue](docs/images/queue.png)
 
-Editor exports and batch conversions all go to the **Queue**.
+Editor exports and batch conversions all go to **Queue** in the left rail.
 
 - Running card: progress · elapsed · time left · speed · fps · estimated size, **Cancel**, **FFmpeg Log**.
 - Waiting list: ↑ moves a job up, × removes it, **Cancel All Waiting**. **Parallel jobs** 1–4 (kept for the next start).
 - Done · History: **Show in Folder**; failed or canceled jobs can **Restart** (failed ones also show their log).
 - Quitting with running or waiting jobs asks first; quitting cancels them all and cleans up temporary files.
 
-The bell in the header is **Notifications** — running, waiting and just-finished jobs from any screen.
+The **Activity** button at the right end of the header opens the live notifications popover — running, waiting and just-finished jobs from any screen.
 
 <img src="docs/images/notify.png" width="700" alt="Notifications panel">
 
-### 10. FFmpeg settings
+### 10. Settings · About
 
 ![FFmpeg settings](docs/images/setup.png)
 
-The settings button at the right end of the header.
+Click **Settings** at the bottom of the left rail to open the 2-column settings view.
 
-- The FFmpeg found: version · location · how it was installed, and features (libx264 · libx265 · SVT-AV1 · Opus · hardware encoders actually tested).
-- Install steps per OS (macOS · Windows · Ubuntu tabs) with copy buttons, and **Check Again**.
-- **Set the Path Yourself** — pick an ffmpeg you already have; once it checks out it's saved and tried first from the next start. If it disappears or drops below 6.0, the app goes back to searching automatically and tells you.
-- **App updates** — compares this version with the latest GitHub release. With a new one: **Download** (this OS's installer in your browser — on Linux, the release page) · **Release notes** · **Skip this version**; the header's settings button gets a dot and a notice shows at the bottom at start. Turn off **Check for a new version at start** and it only asks when you press **Check now** (one request to GitHub — [Privacy policy](PRIVACY.md)).
-- **Diagnostics** at the bottom is a developer check screen (file info · playback support · encoders · lossless trim).
+- **FFmpeg Engine** — found FFmpeg version · location · install source · detected features (libx264 · libx265 · SVT-AV1 · Opus · hardware encoders actually tested), **Set the Path Yourself** (verified and saved for future starts, falling back to automatic search if missing or below 6.0), per-OS install instructions (macOS · Windows · Ubuntu tabs) and **Check Again**.
+- **General · Language** — switch UI language (System · 한국어 · English) immediately without restarting.
+- **App Updates** — compares this version with the latest GitHub release. With a new one: **Download** (this OS's installer in your browser — on Linux, the release page) · **Release notes** · **Skip this version**; the settings icon gets a dot and a notice shows at the bottom at start. Turn off **Check for a new version at start** and it only asks when you press **Check now** (one request to GitHub — [Privacy policy](PRIVACY.md)). Hidden automatically on Microsoft Store (MSIX) installs where Store manages updates.
+- **Diagnostics** — developer check screen (file info · playback support · encoders · lossless trim).
+- **About** — current version · license · developer · copyright · GitHub repository · release notes · bug reports · privacy policy.
 
 ### 11. Korean / English
 
-Pick System · 한국어 · English under **언어 · Language** at the top of the settings screen. It changes at once without a restart — even error messages already on screen switch language. The default follows the OS language (English unless Korean comes first).
+Pick System · 한국어 · English under **General · Language** in Settings. It changes at once without a restart — even error messages already on screen switch language. The default follows the OS language (English unless Korean comes first).
 
 ### 12. Right-click & Open With
 
 Open videos straight in the editor or convert them immediately from Finder, Explorer, or Ubuntu Files (macOS · Windows · Ubuntu).
 
-1. Save your settings as a **Preset** in either **Editor › Export › Advanced** or **Batch convert › Advanced** (both screens share the same preset list), and click **★** to make it the starred preset.
+1. Save your settings as a **Preset** in either **Editor › Export tab › Advanced** or **Batch › Advanced** (both screens share the same preset list), and click **★** to make it the starred preset.
 2. **Open With → Godseon Clip** (or drop files onto the Dock icon on macOS):
    - Opens a small window where you can either **Open in Editor** (**Open in Batch convert** for multiple files) or **Convert now** with any saved preset (defaulting to ★).
 3. **Right-click → Convert with Godseon Clip** (converts immediately with the ★ preset without asking):

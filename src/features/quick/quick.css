@@ -1,6 +1,4 @@
-/* 우클릭 변환 · 다음으로 열기's small window: title strip, thin progress bar, optional preset
-   picker in the choice view, one line per file (name · state), buttons along the bottom. Square
-   and compact like the main window (src/styles.css tokens). */
+/* Quick Convert / Open With popup window — modern neutral dark styling matching main workspace. */
 
 html:has(.qw),
 body:has(.qw) {
@@ -12,7 +10,7 @@ body:has(.qw) {
   display: flex;
   flex-direction: column;
   height: 100vh;
-  background: var(--panel);
+  background: var(--bg);
   color: var(--text);
   font-size: 13px;
 }
@@ -21,9 +19,9 @@ body:has(.qw) {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 12px var(--pad-x) 10px;
-  background: var(--title-bg);
-  border-bottom: 1px solid var(--title-line);
+  padding: 14px 16px 12px;
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--line);
 }
 
 .qw-mark {
@@ -31,7 +29,7 @@ body:has(.qw) {
   display: flex;
   width: 18px;
   height: 18px;
-  margin-top: 1px;
+  margin-top: 2px;
 }
 
 .qw-mark:empty {
@@ -39,12 +37,12 @@ body:has(.qw) {
 }
 
 .qw.finished .qw-mark {
-  color: var(--blue);
+  color: var(--green);
 }
 
 .qw.failed .qw-mark,
 .qw.noPreset .qw-mark {
-  color: var(--orange);
+  color: var(--amber);
 }
 
 .qw-head > div {
@@ -53,7 +51,7 @@ body:has(.qw) {
 
 .qw-head h1 {
   margin: 0;
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -61,45 +59,57 @@ body:has(.qw) {
 .qw-head p {
   margin: 3px 0 0;
   color: var(--dim);
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 
 .qw-bar {
   flex: none;
   height: 3px;
-  background: var(--line);
+  background: var(--surface-3);
 }
 
 .qw-bar > span {
   display: block;
   height: 100%;
-  background: #3d74e8;
+  background: var(--blue);
   transition: width 0.3s linear;
 }
 
 .qw.finished .qw-bar > span {
   width: 100% !important;
+  background: var(--green);
 }
 
 .qw-preset {
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 9px var(--pad-x);
-  background: var(--panel-2);
+  gap: 6px;
+  padding: 10px 16px;
+  background: var(--surface-2);
   border-bottom: 1px solid var(--line);
 }
 
 .qw-select {
   width: 100%;
-  height: 30px;
-  padding: 0 8px;
+  height: var(--control-h);
+  padding: 0 30px 0 10px;
+  -webkit-appearance: none;
+  appearance: none;
   border: 1px solid var(--line-2);
-  border-radius: 0;
-  background: var(--panel);
+  border-radius: var(--r-sm);
+  background: var(--field)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239a9ea8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")
+    no-repeat right 10px center / 12px 12px;
   color: var(--text);
   font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.qw-select:hover:not(:disabled) {
+  border-color: var(--line-3);
 }
 
 .qw-preset-empty {
@@ -115,7 +125,7 @@ body:has(.qw) {
   justify-content: space-between;
   gap: 8px;
   margin: 2px 0 0;
-  color: var(--orange);
+  color: var(--amber);
   font-size: 12px;
 }
 
@@ -123,17 +133,22 @@ body:has(.qw) {
   flex: 1 1 auto;
   min-height: 0;
   margin: 0;
-  padding: 0;
+  padding: 6px 12px;
   overflow-y: auto;
   list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
 
 .qw-rows li {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 2px;
-  padding: 7px var(--pad-x);
-  border-bottom: 1px solid var(--line);
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
 }
 
 .qw-rows b,
@@ -145,39 +160,41 @@ body:has(.qw) {
 
 .qw-rows b {
   font-weight: 500;
+  font-size: 12.5px;
 }
 
 .qw-rows span {
   color: var(--dim);
-  font-size: 12px;
+  font-size: 11.5px;
 }
 
 .qw-rows .busy span {
-  color: var(--blue);
+  color: var(--blue-link);
 }
 
 .qw-rows .done span {
-  color: var(--text-2);
+  color: var(--green);
 }
 
 .qw-rows .bad span {
-  color: var(--orange);
+  color: var(--red);
 }
 
 .qw-empty {
   flex: 1 1 auto;
   margin: 0;
-  padding: 12px var(--pad-x);
+  padding: 16px;
   color: var(--dim);
 }
 
 .qw-notes {
   flex: none;
   margin: 0;
-  padding: 6px var(--pad-x) 6px calc(var(--pad-x) + 16px);
+  padding: 8px 16px 8px 30px;
   color: var(--dim);
-  font-size: 12px;
+  font-size: 11.5px;
   border-top: 1px solid var(--line);
+  background: var(--surface-1);
 }
 
 .qw-foot {
@@ -185,7 +202,7 @@ body:has(.qw) {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  padding: 10px var(--pad-x);
+  padding: 10px 16px;
   border-top: 1px solid var(--line);
-  background: var(--panel-2);
+  background: var(--surface-1);
 }

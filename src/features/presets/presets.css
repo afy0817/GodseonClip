@@ -1,33 +1,40 @@
-/* 설정 프리셋 (PresetBar): the select and its buttons butt together, square, as the panel's other controls. */
+/* Shared presets bar & Simple/Advanced mode switch — modern neutral dark styling. */
 
 .pr-row,
 .pr-form,
 .pr-ask {
   display: flex;
-  align-items: stretch;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
 }
 
 .pr-select {
   flex: 1 1 auto;
   min-width: 0;
+  height: var(--control-h);
   min-height: var(--control-h);
-  padding: 0 32px 0 12px;
+  padding: 0 30px 0 10px;
   -webkit-appearance: none;
   appearance: none;
   background: var(--field)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3aab7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")
-    no-repeat right 10px center / 14px;
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239a9ea8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")
+    no-repeat right 10px center / 12px 12px;
   border: 1px solid var(--line-2);
-  border-radius: var(--radius);
+  border-radius: var(--r-sm);
   color: var(--text);
   font: inherit;
+  font-size: 12.5px;
   text-overflow: ellipsis;
   cursor: pointer;
 }
 
+.pr-select:hover:not(:disabled) {
+  border-color: var(--line-3);
+}
+
 .pr-select:disabled {
-  color: #7c8494;
+  color: var(--dim-2);
   cursor: default;
 }
 
@@ -40,7 +47,6 @@
 .pr-form > .ed-btn,
 .pr-ask > .ed-btn {
   flex: none;
-  margin-left: -1px;
 }
 
 .pr-form .pr-input {
@@ -51,41 +57,36 @@
 
 .pr-links {
   display: flex;
-  gap: 14px;
+  gap: 12px;
 }
 
 .pr-ask {
-  align-items: center;
   flex-wrap: wrap;
-  gap: 6px 0;
+  gap: 6px;
 }
 
 .pr-ask > span {
   flex: 1 1 100%;
-  font-size: 13px;
-}
-
-.pr-ask > .ed-btn:first-of-type {
-  margin-left: 0;
+  font-size: 12.5px;
 }
 
 .pr-problem {
-  color: var(--orange);
+  color: var(--amber);
 }
 
-/* ★ 대표 프리셋 (일괄 변환): a square cell between the select and 저장…, filled orange when on. */
+/* Star button for quick-convert preset */
 .pr-row > .pr-star {
   width: var(--control-h);
   padding: 0;
   justify-content: center;
-  font-size: 16px;
+  font-size: 15px;
   line-height: 1;
 }
 
 .pr-row > .pr-star.on {
-  color: var(--orange);
-  background: var(--orange-bg);
-  border-color: var(--orange-line);
+  color: var(--amber);
+  background: var(--amber-bg);
+  border-color: var(--amber-line);
 }
 
 .pr-quick {
@@ -96,7 +97,7 @@
   margin: 0;
 }
 
-/* 간편 · 고급: two small buttons on the right of a title bar. */
+/* Simple / Advanced pill switch */
 .pm-head {
   display: flex;
   flex-direction: row;
@@ -106,31 +107,38 @@
 }
 
 .pm-switch {
-  display: flex;
+  display: inline-flex;
   flex: none;
+  gap: 2px;
+  padding: 2px;
   border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
   background: var(--bg);
 }
 
 .pm-switch button {
-  min-height: 26px;
-  padding: 0 10px;
-  border: 0;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
   background: transparent;
   color: var(--dim);
   font: inherit;
-  font-size: 12px;
+  font-size: 11.5px;
+  font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
 }
 
-.pm-switch button + button {
-  border-left: 1px solid var(--line-2);
+.pm-switch button:hover:not([aria-pressed="true"]) {
+  color: var(--text);
 }
 
 .pm-switch button[aria-pressed="true"] {
-  background: #23324f;
-  color: #fff;
-  box-shadow: inset 0 0 0 1px #3d74e8;
+  background: var(--surface-4);
+  border-color: var(--line-3);
+  color: var(--text);
+  font-weight: 600;
   cursor: default;
 }
 
@@ -140,41 +148,38 @@
   outline-offset: 2px;
 }
 
-/* 목적 cards: two a row, flush, split by hairlines (as the panel's segmented buttons). */
+/* Target purpose cards */
 .pm-cards {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  background: var(--bg);
-  border: 1px solid var(--line-2);
+  gap: 6px;
 }
 
 .pm-cards button {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
-  min-height: 52px;
-  padding: 8px 10px;
-  border: 0;
-  border-top: 1px solid var(--line-2);
-  background: transparent;
+  min-height: 54px;
+  padding: 9px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
 }
 
-.pm-cards button:nth-child(-n + 2) {
-  border-top: 0;
-}
-
-.pm-cards button:nth-child(2n) {
-  border-left: 1px solid var(--line-2);
+.pm-cards button:hover:not(:disabled):not([aria-pressed="true"]) {
+  background: var(--surface-3);
+  border-color: var(--line-3);
 }
 
 .pm-cards button b {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 
@@ -184,20 +189,16 @@
 }
 
 .pm-cards button[aria-pressed="true"] {
-  background: #23324f;
-  box-shadow: inset 0 0 0 1px #3d74e8;
+  background: var(--blue-bg);
+  border-color: var(--blue-line);
   cursor: default;
 }
 
 .pm-cards button[aria-pressed="true"] span {
-  color: #c9d6f2;
+  color: #bfd4ff;
 }
 
 .pm-cards button:disabled {
-  color: #6b7385;
+  opacity: 0.42;
   cursor: not-allowed;
-}
-
-.pm-cards button:disabled span {
-  color: #5c6475;
 }

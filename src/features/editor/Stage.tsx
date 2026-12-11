@@ -5,7 +5,6 @@ import type { Messages } from "../../lib/i18n/ko";
 import { say } from "../../lib/i18n/text";
 import type { Crop, Effects, MediaInfo, Msg, OverlaySource, VideoStream } from "../../lib/ipc";
 import { type PlaybackStatus, playbackLabel } from "../../lib/playback";
-import { formatTime } from "../../lib/time";
 import { CropBox } from "./CropBox";
 import { MaskBoxes, type MaskFrame, MaskPreviews } from "./MaskLayer";
 import { OverlayBoxes, OverlayPreviews } from "./OverlayLayer";
@@ -26,29 +25,25 @@ export interface FfmpegState {
   path: string | null;
 }
 
-/** 화면 효과 on the stage: the picture turned as it will be, the crop box, or only the result. */
+/** Picture effects on the stage: turned/mirrored frame, crop box, masks and PIP boxes. */
 export interface StageFx {
   effects: Effects;
   /** effects::plan's numbers (null: nothing changes the picture). */
   plan: EffectsPlan | null;
   view: "edit" | "result";
-  onView: (view: "edit" | "result") => void;
   /** The crop box dragged (source pixels, even). */
   onCrop: (crop: Crop) => void;
-  /** 모자이크 · 블러: the selected box is dragged, another one is picked. */
   maskSel: number | null;
   onMaskSelect: (index: number) => void;
   onMaskChange: (index: number, rect: Rect) => void;
-  /** PiP: the files' probes (by path), the selected one, picking one, its box dragged. */
   sources: Record<string, OverlaySource>;
   overlaySel: number | null;
   onOverlaySelect: (index: number) => void;
   onOverlayChange: (index: number, rect: Rect) => void;
 }
 
-/** Room around the picture for the crop box's handles; above it, a strip for the badge and 편집 화면 | 결과. */
-const STAGE_MARGIN = 14;
-const STAGE_TOP = 44;
+/** Room around the picture for crop/mask/PIP handles (stage view toggle lives in the top header now). */
+const STAGE_MARGIN = 18;
 
 /** Files dragged over the window. */
 export interface DropState {
@@ -61,7 +56,6 @@ interface Props {
   videoRef: RefObject<HTMLVideoElement | null>;
   info: MediaInfo | null;
   src: string;
-  /** The element shows the proxy, not the original. */
   onProxy: boolean;
   original: PlaybackStatus;
   proxyStatus: PlaybackStatus;
@@ -79,7 +73,7 @@ interface Props {
   fx: StageFx | null;
 }
 
-/** The picture: original or proxy, with what is going on drawn over it. */
+/** Pure video viewport: original or proxy, with crop/mask/PIP overlays and empty/drop states. */
 export function Stage(p: Props) {
   const t = useT();
   const { info, player } = p;
@@ -92,7 +86,7 @@ export function Stage(p: Props) {
   return (
     <div className={fx ? "ed-stage fx" : "ed-stage"} ref={stageRef}>
       {fx?.frame}
-      {/* The video stays in this one wrapper, so turning effects on and off never reloads it. */}
+      {/* Keep the video element in one stable wrapper so toggling effects never reloads playback. */}
       <div className={fx ? `ed-picture fx ${fx.result ? "result" : ""}` : "ed-picture"} style={fx?.picture}>
         {info && (
           <video
@@ -143,25 +137,8 @@ export function Stage(p: Props) {
           onChange={p.fx.onOverlayChange}
         />
       )}
-      {fx && p.fx && (
-        <div className="ed-stage-view" role="group" aria-label={t.effects.view}>
-          <button type="button" aria-pressed={p.fx.view === "edit"} onClick={() => p.fx?.onView("edit")}>
-            {t.effects.viewEdit}
-          </button>
-          <button type="button" aria-pressed={p.fx.view === "result"} onClick={() => p.fx?.onView("result")}>
-            {t.effects.viewResult(fx.out[0], fx.out[1])}
-          </button>
-        </div>
-      )}
-      {overlay && (
-        <div className="ed-stage-msg">
-          <Corners />
-          {overlay}
-        </div>
-      )}
+      {overlay && <div className="ed-stage-msg">{overlay}</div>}
       {p.drop && <DropMessage {...p.drop} />}
-      {info && p.onProxy && <span className="ed-badge">{t.stage.proxyBadge}</span>}
-      {info && v && !overlay && <span className="ed-stage-tc mono">{formatTime(player.now)}</span>}
     </div>
   );
 }
@@ -182,20 +159,14 @@ function cssOf(c: VideoCss): CSSProperties {
   return { left: c.left, top: c.top, width: c.width, height: c.height, transform: c.transform };
 }
 
-/**
- * 편집 화면: the whole picture turned and mirrored as it will be, the crop box over it. 결과: only
- * what the export contains, in its frame. Everything in source pixels; the element (original or
- * proxy) is stretched to the box.
- */
 function drawFx(fx: StageFx, v: VideoStream, stage: { width: number; height: number }) {
   const e = fx.effects;
   const src = uprightSize(v);
-  const area = inset({ left: 0, top: STAGE_TOP - STAGE_MARGIN, width: stage.width, height: stage.height - STAGE_TOP + STAGE_MARGIN }, STAGE_MARGIN);
+  const area = inset({ left: 0, top: 0, width: stage.width, height: stage.height }, STAGE_MARGIN);
   const out = fx.plan?.size ?? seenCropSize(src, e);
   if (fx.view === "result" && fx.plan) {
     const { frame, picture, seen } = resultLayout(area, src, fx.plan);
     const video = videoCss({ ...seen, left: seen.left - picture.left, top: seen.top - picture.top }, fx.plan);
-    // The frame (black, where 맞춤 puts bars) behind; the video clipped to the picture's place in it.
     const bars = <div className="ed-result-frame" style={{ left: frame.left, top: frame.top, width: frame.width, height: frame.height }} />;
     const [W, H] = seenSize(src, fx.plan.turn);
     const masks: MaskFrame = {
@@ -249,6 +220,9 @@ function stageMessage(t: Messages, p: Props): ReactNode {
     }
     return (
       <>
+        <span className="ed-stage-drop-icon" aria-hidden="true">
+          <DropIcon />
+        </span>
         <Title>{w.emptyTitle}</Title>
         <Sub>{w.emptySub}</Sub>
         {p.openError && <p className="ed-stage-error">{say(t, p.openError)}</p>}
@@ -286,7 +260,6 @@ function stageMessage(t: Messages, p: Props): ReactNode {
   if (p.original.state === "loading" || p.original.state === "idle") return <Title>{w.loading}</Title>;
   if (p.original.state === "ok") return null;
 
-  // The webview cannot show the original.
   const what = `${containerLabel(info.fileName, info.formatName)} · ${codecLabel(v.codec)}`;
   const job = proxy.job;
   if (job.running || (!proxy.error && !job.finished)) {
@@ -329,7 +302,6 @@ function stageMessage(t: Messages, p: Props): ReactNode {
   );
 }
 
-/** Over everything on the stage while files are dragged over the window (the drop lands anywhere). */
 function DropMessage({ paths, blocked }: DropState) {
   const w = useT().stage;
   const name = fileNameOf(paths[0]);
@@ -369,15 +341,4 @@ function Notices({ notices }: { notices: Msg[] }) {
       {say(t, n)}
     </p>
   ));
-}
-
-function Corners() {
-  return (
-    <>
-      <span className="ed-corner tl" aria-hidden="true" />
-      <span className="ed-corner tr" aria-hidden="true" />
-      <span className="ed-corner bl" aria-hidden="true" />
-      <span className="ed-corner br" aria-hidden="true" />
-    </>
-  );
 }

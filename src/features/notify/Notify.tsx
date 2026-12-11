@@ -1,15 +1,13 @@
-// The header's notification center (2026-11-24, user request): a bell in every screen's header that
-// opens a panel over the screen with the queue's running items (progress · cancel), the waiting ones
-// and the last that finished (show in folder). Finished items the user has not opened the panel for
-// mark the bell (orange when one failed). The queue screen keeps the full list and the logs. The
-// editor's 내보내기 opens the panel too (`useOpenNotify`).
+// Unified header live activity pill & floating notification popover: shows running progress, waiting
+// items, and recently finished jobs (reveal in folder / cancel). One shared document listener in
+// NotifyProvider avoids hidden mounted screens dismissing clicks inside the visible popover.
 
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useT } from "../../lib/i18n/I18n";
 import type { QueueItem } from "../../lib/ipc";
 import { type QueueState, useNow } from "../../lib/useQueue";
-import { BellIcon, CheckIcon, StopIcon, WarningIcon } from "../editor/icons";
+import { CheckIcon, StopIcon, WarningIcon } from "../editor/icons";
 import { baseName, finishedLine, runningStats, waitingLine } from "../queue/queueView";
 import { isOutsideContainers, lastFinishedOrder, notifyGroups, overallPercent, unseenOf } from "./notifyView";
 import "./notify.css";
@@ -45,8 +43,8 @@ export function NotifyProvider({ queue, openQueue, children }: { queue: QueueSta
   useEffect(() => {
     if (open) setSeenOrder((s) => Math.max(s, last));
   }, [open, last]);
-  // One document listener for all mounted screens so hidden screens' bells never treat clicks inside
-  // the visible panel as outside clicks and unmount buttons before `click` fires.
+  // One document listener for all mounted screens so hidden screens never treat clicks inside the
+  // visible panel as outside clicks and unmount buttons before `click` fires.
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
@@ -66,17 +64,13 @@ export function NotifyProvider({ queue, openQueue, children }: { queue: QueueSta
   return <NotifyContext.Provider value={value}>{children}</NotifyContext.Provider>;
 }
 
-/**
- * Opens the panel: what 내보내기 does once its item is in the queue (2026-11-27, user request), so
- * the export shows where its progress, cancel and result are. It stays open until a click outside
- * or Escape, as when the bell opens it.
- */
+/** Opens the notification popover after queuing an export so progress and cancel stay visible. */
 export function useOpenNotify(): () => void {
   const setOpen = useContext(NotifyContext)?.setOpen;
   return useCallback(() => setOpen?.(true), [setOpen]);
 }
 
-/** The bell and its panel, a cell of the header strip (TopBar). */
+/** Live Activity Pill placed on the right end of the workspace header. */
 export function NotifyButton({ active = true }: { active?: boolean }) {
   const s = useContext(NotifyContext);
   const t = useT();
@@ -96,21 +90,41 @@ export function NotifyButton({ active = true }: { active?: boolean }) {
   const g = notifyGroups(items);
   const unseen = unseenOf(items, s.seenOrder);
   const percent = overallPercent(items);
+  const running = g.running.length;
+  const waiting = g.waiting.length;
+
+  let dotTone = "idle";
+  let text = w.idle;
+  if (running > 0) {
+    dotTone = "running";
+    text = w.pillRunning(running, Math.round(percent ?? 0));
+  } else if (waiting > 0) {
+    dotTone = "running";
+    text = w.pillWaiting(waiting);
+  } else if (unseen.count > 0) {
+    dotTone = unseen.failed ? "bad" : "ok";
+    text = unseen.failed ? w.pillFailed(unseen.count) : w.pillDone(unseen.count);
+  }
 
   return (
     <div className="ed-notify" ref={ref}>
       <button
         type="button"
-        className="ed-btn icon ed-notify-btn"
-        aria-label={w.label(g.running.length + g.waiting.length, unseen.count)}
+        className="ed-activity-pill"
+        aria-label={w.label(running + waiting, unseen.count)}
         aria-expanded={active && s.open}
         aria-haspopup="dialog"
         title={w.title}
         onClick={() => s.setOpen(!s.open)}
       >
-        <BellIcon />
-        {unseen.count > 0 && <span className={unseen.failed ? "ed-notify-dot bad" : "ed-notify-dot"} aria-hidden="true" />}
-        {percent !== null && <span className="ed-notify-bar" style={{ width: `${percent}%` }} aria-hidden="true" />}
+        <span className={`ed-activity-dot ${dotTone}`} aria-hidden="true" />
+        <span className="ed-activity-text tnum">{text}</span>
+        {running > 0 && waiting > 0 && (
+          <span className="ed-activity-extra tnum" aria-hidden="true">
+            +{waiting}
+          </span>
+        )}
+        {percent !== null && <span className="ed-activity-bar" style={{ width: `${percent}%` }} aria-hidden="true" />}
       </button>
       {active && s.open && <NotifyPanel items={items} queue={s.queue} onOpenQueue={() => (close(), s.openQueue())} />}
     </div>
@@ -131,56 +145,85 @@ function NotifyPanel({ items, queue, onOpenQueue }: { items: QueueItem[]; queue:
           {t.exportPanel.seeQueue}
         </button>
       </div>
-      {empty && <p className="nt-empty">{w.empty}</p>}
+      <div className="nt-body">
+        {empty && <p className="nt-empty">{w.empty}</p>}
 
-      {g.running.length > 0 && <div className="nt-group">{w.running}</div>}
-      {g.running.map((item) => {
-        const percent = item.progress?.percent ?? 0;
-        return (
-          <div key={item.id} className="nt-item running">
-            <Names item={item} />
-            <div className="q-bar" role="progressbar" aria-label={t.queue.progressLabel(item.info.sourceName)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)}>
-              <div style={{ width: `${percent}%` }} />
-            </div>
-            <div className="nt-row">
-              {/* One span per stat: the line breaks between stats, never inside one ("speed 0.9×" split in two at 20 jobs, Phase 3 step 6). */}
-              <span className="nt-stats mono">
-                {item.canceling ? t.convert.row.canceling : runningStats(t, item, now).map((s) => <span key={s}>{s}</span>)}
-              </span>
-              <button type="button" className="ed-btn danger" disabled={item.canceling} onClick={() => queue.actions.cancel(item.id)}>
-                {t.exportPanel.cancel}
-              </button>
-            </div>
+        {g.running.length > 0 && (
+          <div className="nt-sec">
+            <div className="nt-group">{w.running}</div>
+            {g.running.map((item) => {
+              const percent = item.progress?.percent ?? 0;
+              return (
+                <div key={item.id} className="nt-item running">
+                  <Names item={item} />
+                  <div
+                    className="q-bar"
+                    role="progressbar"
+                    aria-label={t.queue.progressLabel(item.info.sourceName)}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(percent)}
+                  >
+                    <div style={{ width: `${percent}%` }} />
+                  </div>
+                  <div className="nt-row">
+                    <span className="nt-stats mono">
+                      {item.canceling ? t.convert.row.canceling : runningStats(t, item, now).map((st) => <span key={st}>{st}</span>)}
+                    </span>
+                    <button type="button" className="ed-btn danger sm" disabled={item.canceling} onClick={() => queue.actions.cancel(item.id)}>
+                      {t.exportPanel.cancel}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
-        );
-      })}
+        )}
 
-      {g.waiting.length > 0 && <div className="nt-group">{w.waiting(g.waiting.length)}</div>}
-      {g.waiting.slice(0, WAITING_LIMIT).map((item) => (
-        <div key={item.id} className="nt-item">
-          <Names item={item} />
-          <span className="nt-desc">{waitingLine(t, item)}</span>
-        </div>
-      ))}
-      {g.waiting.length > WAITING_LIMIT && <p className="nt-more">{w.more(g.waiting.length - WAITING_LIMIT)}</p>}
+        {g.waiting.length > 0 && (
+          <>
+            {g.running.length > 0 && <hr className="insp-divider" />}
+            <div className="nt-sec">
+              <div className="nt-group">{w.waiting(g.waiting.length)}</div>
+              {g.waiting.slice(0, WAITING_LIMIT).map((item) => (
+                <div key={item.id} className="nt-item">
+                  <Names item={item} />
+                  <span className="nt-desc">{waitingLine(t, item)}</span>
+                </div>
+              ))}
+              {g.waiting.length > WAITING_LIMIT && <p className="nt-more">{w.more(g.waiting.length - WAITING_LIMIT)}</p>}
+            </div>
+          </>
+        )}
 
-      {g.recent.length > 0 && <div className="nt-group">{w.recent}</div>}
-      {g.recent.map((item) => (
-        <div key={item.id} className={`nt-item finished ${item.state}`}>
-          <div className="nt-row">
-            <span className="nt-state" aria-label={item.state === "done" ? t.convert.row.done : item.state === "failed" ? t.convert.row.failed : t.convert.row.canceled}>
-              {item.state === "done" ? <CheckIcon /> : item.state === "failed" ? <WarningIcon /> : <StopIcon />}
-            </span>
-            <Names item={item} />
-            {item.state === "done" && (
-              <button type="button" className="ed-btn" onClick={() => void revealItemInDir(item.output)}>
-                {t.exportPanel.reveal}
-              </button>
-            )}
-          </div>
-          <span className="nt-desc">{finishedLine(t, item)}</span>
-        </div>
-      ))}
+        {g.recent.length > 0 && (
+          <>
+            {(g.running.length > 0 || g.waiting.length > 0) && <hr className="insp-divider" />}
+            <div className="nt-sec">
+              <div className="nt-group">{w.recent}</div>
+              {g.recent.map((item) => (
+                <div key={item.id} className={`nt-item finished ${item.state}`}>
+                  <div className="nt-row">
+                    <span
+                      className="nt-state"
+                      aria-label={item.state === "done" ? t.convert.row.done : item.state === "failed" ? t.convert.row.failed : t.convert.row.canceled}
+                    >
+                      {item.state === "done" ? <CheckIcon /> : item.state === "failed" ? <WarningIcon /> : <StopIcon />}
+                    </span>
+                    <Names item={item} />
+                    {item.state === "done" && (
+                      <button type="button" className="ed-btn sm" onClick={() => void revealItemInDir(item.output)}>
+                        {t.exportPanel.reveal}
+                      </button>
+                    )}
+                  </div>
+                  <span className="nt-desc">{finishedLine(t, item)}</span>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }

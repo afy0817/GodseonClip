@@ -2,8 +2,8 @@ import {
   memo,
   type PointerEvent,
   type RefObject,
+  useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -15,48 +15,38 @@ import { formatTime } from "../../lib/time";
 import type { Marks } from "./CutSection";
 import { grabEdge, type Range, rangeIndexAt } from "./cutList";
 import type { EditorMode } from "./exportOptions";
-import { formatClock, rulerTicks } from "./format";
+import { formatClock } from "./format";
 import { dragHandleTime, grabHandle, type TrimEdge, type TrimRange } from "./trimHandles";
 import { useTimelineData } from "./useTimelineData";
 import { WaveCanvas } from "./WaveCanvas";
 
 interface Props {
   info: MediaInfo;
-  /** Keyframe times from ffprobe (sorted). */
   keyframes: number[];
-  /** Playhead, original's timeline. */
   now: number;
-  /** Kept range to draw; null while the IN / OUT fields are invalid. */
   range: TrimRange | null;
   onSeek: (t: number) => void;
-  /** An IN / OUT handle is being dragged to `t` (a frame start, inside the other edge). */
   onTrimDrag: (edge: TrimEdge, t: number) => void;
   mode: EditorMode;
-  /** 구간 제거: the ranges to remove (sorted, merged), the selected one and the I · O marks. */
   cuts: Range[];
   selected: number | null;
   marks: Marks;
-  /** A press inside a removed range selects it; elsewhere clears the selection. */
   onCutSelect: (index: number | null) => void;
-  /** An edge of removed range `index` is being dragged to `t` (a frame start, a frame from the other edge). */
   onCutDrag: (index: number, edge: TrimEdge, t: number) => void;
-  /** The drag ended: merge what the range now overlaps. */
   onCutDragEnd: (index: number) => void;
-  /** 모자이크 · 블러: each box's times (the 가리기 row), the selected one, picking one, moving an end. */
   masks: TrimRange[];
   maskSel: number | null;
   onMaskSelect: (index: number) => void;
   onMaskTime: (index: number, edge: TrimEdge, t: number) => void;
-  /** PiP: each file's times (the 올리기 row), as for the masks; `image` marks a picture (▣) from a video (▶). */
   overlays: (TrimRange & { image?: boolean })[];
   overlaySel: number | null;
   onOverlaySelect: (index: number) => void;
   onOverlayTime: (index: number, edge: TrimEdge, t: number) => void;
 }
 
-const THUMB_HEIGHT = 60;
+const THUMB_HEIGHT = 48;
 const MAX_ZOOM = 10;
-/** A press this close to a handle (CSS px) drags it instead of seeking. */
+const MIN_VIEW_WIDTH = 1 / MAX_ZOOM;
 const HANDLE_HIT_PX = 8;
 
 type Gesture =
@@ -64,10 +54,30 @@ type Gesture =
   | { kind: "handle"; edge: TrimEdge | null; x0: number }
   | { kind: "cut-edge"; index: number; edge: TrimEdge | null; x0: number };
 
+interface Viewport {
+  /** Normalized left edge of visible window (0..1). */
+  start: number;
+  /** Normalized width of visible window (1/MAX_ZOOM..1). */
+  width: number;
+}
+
+function clampView(start: number, width: number): Viewport {
+  const w = Math.max(MIN_VIEW_WIDTH, Math.min(1, width));
+  const s = Math.max(0, Math.min(1 - w, start));
+  return { start: s, width: w };
+}
+
+function formatShortClock(sec: number): string {
+  const clamped = Math.max(0, sec);
+  const m = Math.floor(clamped / 60);
+  const s = Math.floor(clamped % 60);
+  const d = Math.floor((clamped - Math.floor(clamped)) * 10);
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${d}`;
+}
+
 /**
- * Keyframes, thumbnails, waveform, kept range (자르기) or removed ranges (구간 제거) and playhead
- * over the whole file (canvas mockup Editor.dc.html). Click or drag to seek, drag the IN / OUT
- * handles or a removed range's edges, zoom to scroll.
+ * Zoomable timeline with synchronized mask/PIP lanes and a bottom viewport navigator slider
+ * (pan by dragging the thumb, zoom by dragging either edge handle, horizontal wheel pan, and Fit reset).
  */
 export function Timeline(props: Props) {
   const { info, keyframes, now, range, onSeek, onTrimDrag, mode, cuts, selected, marks } = props;
@@ -77,16 +87,15 @@ export function Timeline(props: Props) {
   const cutMode = mode === "cut";
   const duration = info.duration > 0 ? info.duration : 1;
   const v = info.video;
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
-  const viewWidth = useElementWidth(scrollRef);
-  const [zoom, setZoom] = useState(1);
-  const data = useTimelineData(info, () => timelineSize(scrollRef.current, info), zoom);
+  const viewWidthPx = useElementWidth(viewportRef);
+  const [view, setView] = useState<Viewport>({ start: 0, width: 1 });
+  const zoom = 1 / view.width;
+  const data = useTimelineData(info, () => timelineSize(viewportRef.current, info), zoom);
   const gesture = useRef<Gesture | null>(null);
   const [dragging, setDragging] = useState(false);
   const frame = useRef<{ x: number; raf: number } | null>(null);
-  /** Playhead position in the viewport to keep while the zoom changes. */
-  const zoomAnchor = useRef<number | null>(null);
 
   const timeAt = (clientX: number) => {
     const el = trackRef.current;
@@ -100,6 +109,48 @@ export function Timeline(props: Props) {
       if (frame.current) cancelAnimationFrame(frame.current.raf);
     },
     [],
+  );
+
+  // Follow playhead when zoomed in (except while the user is dragging on the track).
+  useEffect(() => {
+    if (view.width >= 0.999 || gesture.current) return;
+    const f = Math.max(0, Math.min(1, now / duration));
+    const margin = view.width * 0.08;
+    if (f < view.start + margin || f > view.start + view.width - margin) {
+      setView((cur) => clampView(f - cur.width / 2, cur.width));
+    }
+  }, [now, duration, view.width, view.start]);
+
+  // Horizontal wheel panning over the zoomed timeline viewport.
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0;
+      if (delta === 0) return;
+      setView((cur) => {
+        if (cur.width >= 0.999) return cur;
+        e.preventDefault();
+        return clampView(cur.start + (delta / Math.max(200, el.clientWidth)) * cur.width, cur.width);
+      });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  const changeZoom = useCallback(
+    (nextZoom: number) => {
+      const z = Math.max(1, Math.min(MAX_ZOOM, nextZoom));
+      const newW = 1 / z;
+      setView((cur) => {
+        const ph = Math.max(0, Math.min(1, now / duration));
+        const inView = ph >= cur.start && ph <= cur.start + cur.width;
+        const anchor = inView ? ph : cur.start + cur.width / 2;
+        const rel = (anchor - cur.start) / cur.width;
+        return clampView(anchor - rel * newW, newW);
+      });
+    },
+    [now, duration],
   );
 
   const apply = (x: number, g: Gesture) => {
@@ -118,7 +169,6 @@ export function Timeline(props: Props) {
       return;
     }
     if (!range) return;
-    // Handles on top of each other: the first move picks the side.
     if (!g.edge) {
       if (Math.abs(x - g.x0) < 1) return;
       g.edge = x < g.x0 ? "start" : "end";
@@ -130,7 +180,6 @@ export function Timeline(props: Props) {
     if (e.button !== 0) return;
     const el = e.currentTarget;
     el.setPointerCapture(e.pointerId);
-    // The zoomed track is wider than its viewport: focusing must not scroll it.
     el.focus({ preventScroll: true });
     const r = el.getBoundingClientRect();
     const px = (t: number) => (t / duration) * r.width;
@@ -154,17 +203,16 @@ export function Timeline(props: Props) {
       const edge = grabbed === "either" ? null : grabbed;
       gesture.current = { kind: "handle", edge, x0: e.clientX };
       setDragging(true);
-      // Show the frame at the handle (and pause) before it moves.
       if (edge) onTrimDrag(edge, edge === "start" ? range.start : range.end);
       return;
     }
     gesture.current = { kind: "scrub" };
     onSeek(timeAt(e.clientX));
   };
+
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const g = gesture.current;
     if (!g) return;
-    // One update per animation frame while dragging.
     if (frame.current) {
       frame.current.x = e.clientX;
       return;
@@ -176,10 +224,10 @@ export function Timeline(props: Props) {
     });
     frame.current = pending;
   };
+
   const endGesture = () => {
     const g = gesture.current;
     if (!g) return;
-    // The last move first, then merge (the index would be stale once ranges merge).
     if (frame.current) {
       cancelAnimationFrame(frame.current.raf);
       const x = frame.current.x;
@@ -191,40 +239,13 @@ export function Timeline(props: Props) {
     if (g.kind === "cut-edge") onCutDragEnd(g.index);
   };
 
-  // Zoomed in: keep the playhead in view (playing, stepping, typing IN / OUT), but not while the
-  // pointer is down — the user is placing it.
-  useEffect(() => {
-    const el = scrollRef.current;
-    const track = trackRef.current;
-    if (!el || !track || zoom <= 1 || gesture.current) return;
-    const x = playheadX(el, track, now / duration);
-    const margin = Math.min(48, el.clientWidth * 0.1);
-    if (x < margin || x > el.clientWidth - margin) el.scrollLeft += x - el.clientWidth / 2;
-  }, [now, zoom, duration]);
-
-  // Zoom around the playhead: it stays where it was on screen (or comes to the middle).
-  useLayoutEffect(() => {
-    const el = scrollRef.current;
-    const track = trackRef.current;
-    const anchor = zoomAnchor.current;
-    zoomAnchor.current = null;
-    if (!el || !track || anchor === null) return;
-    el.scrollLeft += playheadX(el, track, now / duration) - anchor;
-    // Only on a zoom change; `now` is read as it is then.
-  }, [zoom]);
-
-  const changeZoom = (z: number) => {
-    const el = scrollRef.current;
-    const track = trackRef.current;
-    if (el && track) {
-      const x = playheadX(el, track, now / duration);
-      zoomAnchor.current = x >= 0 && x <= el.clientWidth ? x : el.clientWidth / 2;
-    }
-    setZoom(z);
-  };
-
   const pct = (t: number) => `${(Math.max(0, Math.min(duration, t)) / duration) * 100}%`;
-  const ticks = rulerTicks(duration, Math.max(2, Math.floor(((viewWidth || 600) * zoom) / 90)));
+  const t0 = view.start * duration;
+  const t1 = (view.start + view.width) * duration;
+  const rulerCount = Math.max(4, Math.min(8, Math.floor((viewWidthPx || 640) / 110)));
+  const rulerMarks = Array.from({ length: rulerCount + 1 }, (_, i) => t0 + ((t1 - t0) * i) / rulerCount);
+  const trackStyle = { width: `${zoom * 100}%`, transform: `translateX(${-view.start * 100}%)` };
+
   const status = [
     data.busy ? w.busy : null,
     !v ? w.noVideo : keyframes.length === 0 ? w.noKeyframes : null,
@@ -257,121 +278,239 @@ export function Timeline(props: Props) {
             <span className="ed-swatch playhead" />
             {w.playhead}
           </span>
-          {status && <span className="ed-legend-item">{status}</span>}
+          {status && <span className="ed-legend-item muted">{status}</span>}
         </div>
-        <label className="ed-zoom">
-          {w.zoom}
-          <input
-            type="range"
-            min={1}
-            max={MAX_ZOOM}
-            step={1}
-            value={zoom}
-            aria-valuetext={w.zoomValue(zoom)}
-            onChange={(e) => changeZoom(Number(e.target.value))}
-          />
-        </label>
-      </div>
-
-      <div ref={scrollRef} className="ed-tl-scroll">
-        <div className="ed-tl-content" style={{ width: `calc(${zoom} * (100% - var(--tl-pad) * 2) + var(--tl-pad) * 2)` }}>
-          <div className="ed-ruler mono" aria-hidden="true">
-            {ticks.map((t) => (
-              <span key={t} style={t === 0 ? { left: 0, transform: "none" } : { left: pct(t) }}>
-                {formatClock(t)}
-              </span>
-            ))}
-            <span style={{ right: 0, left: "auto", transform: "none" }}>{formatClock(duration)}</span>
-          </div>
-
-          <div
-            ref={trackRef}
-            className={dragging ? "ed-track handle-drag" : "ed-track"}
-            role="slider"
-            tabIndex={0}
-            aria-label={w.trackLabel}
-            aria-valuemin={0}
-            aria-valuemax={duration}
-            aria-valuenow={now}
-            aria-valuetext={formatTime(now)}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={endGesture}
-            onPointerCancel={endGesture}
-            onLostPointerCapture={endGesture}
-            onKeyDown={(e) => {
-              // ← → and Shift are the editor's shortcuts (EditorScreen).
-              if (e.key === "Home") {
-                e.preventDefault();
-                onSeek(0);
-              } else if (e.key === "End") {
-                e.preventDefault();
-                onSeek(duration);
-              }
-            }}
-          >
-            <KeyframeTicks keyframes={keyframes} duration={duration} />
-            <Thumbs strip={data.strip} duration={duration} />
-            <WaveCanvas wave={data.wave} duration={duration} className="ed-wave" />
-            {cutMode && <CutRanges cuts={cuts} selected={selected} marks={marks} duration={duration} />}
-            {!cutMode && range && (
-              <>
-                <div className="ed-dim" style={{ left: 0, width: pct(range.start) }} />
-                <div className="ed-dim" style={{ left: pct(range.end), right: 0 }} />
-                <div className="ed-keep" style={{ left: pct(range.start), width: pct(range.end - range.start) }} />
-                <div className="ed-handle" style={{ left: pct(range.start) }} />
-                <div className="ed-handle" style={{ left: pct(range.end) }} />
-                <RangeTags range={range} duration={duration} trackPx={((viewWidth || 600) - 16) * zoom} />
-              </>
-            )}
-            <div className="ed-playhead" style={{ left: pct(now) }} />
-          </div>
-          {props.masks.length > 0 && (
-            <RangeLane
-              title={dict.masks.lane}
-              label={dict.masks.laneLabel}
-              tag={(i) => `#${i + 1}`}
-              masks={props.masks}
-              selected={props.maskSel}
-              now={now}
-              duration={duration}
-              video={v}
-              onSelect={props.onMaskSelect}
-              onTime={props.onMaskTime}
+        <div className="ed-tl-right">
+          <span className="ed-tl-window mono">{w.viewRange(formatShortClock(t0), formatShortClock(t1))}</span>
+          <label className="ed-zoom">
+            <span>{w.zoom}</span>
+            <input
+              type="range"
+              min={1}
+              max={MAX_ZOOM}
+              step={0.1}
+              value={Number(zoom.toFixed(1))}
+              aria-valuetext={w.zoomValue(Number(zoom.toFixed(1)))}
+              onChange={(e) => changeZoom(Number(e.target.value))}
             />
-          )}
-          {props.overlays.length > 0 && (
-            <RangeLane
-              variant="overlay"
-              title={dict.overlays.lane}
-              label={dict.overlays.laneLabel}
-              tag={(i) => `${props.overlays[i]?.image ? "▣" : "▶"} ${i + 1}`}
-              masks={props.overlays}
-              selected={props.overlaySel}
-              now={now}
-              duration={duration}
-              video={v}
-              onSelect={props.onOverlaySelect}
-              onTime={props.onOverlayTime}
-            />
-          )}
+            <span className="ed-zoom-val mono">{zoom.toFixed(1)}×</span>
+          </label>
         </div>
       </div>
 
-      <p className="ed-hint">
-        {cutMode ? w.hintCut : w.hintTrim}
-      </p>
+      {/* Dynamic ruler synchronized with the visible viewport */}
+      <div className="ed-ruler-bar mono" aria-hidden="true">
+        {rulerMarks.map((tm, i) => (
+          <span key={i}>{zoom > 2 ? formatShortClock(tm) : formatClock(tm)}</span>
+        ))}
+      </div>
+
+      {/* Main Zoomable Track */}
+      <div ref={viewportRef} className="ed-tl-viewport">
+        <div
+          ref={trackRef}
+          style={trackStyle}
+          className={dragging ? "ed-track handle-drag" : "ed-track"}
+          role="slider"
+          tabIndex={0}
+          aria-label={w.trackLabel}
+          aria-valuemin={0}
+          aria-valuemax={duration}
+          aria-valuenow={now}
+          aria-valuetext={formatTime(now)}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={endGesture}
+          onPointerCancel={endGesture}
+          onLostPointerCapture={endGesture}
+          onKeyDown={(e) => {
+            if (e.key === "Home") {
+              e.preventDefault();
+              onSeek(0);
+            } else if (e.key === "End") {
+              e.preventDefault();
+              onSeek(duration);
+            }
+          }}
+        >
+          <KeyframeTicks keyframes={keyframes} duration={duration} />
+          <Thumbs strip={data.strip} duration={duration} />
+          <WaveCanvas wave={data.wave} duration={duration} className="ed-wave" />
+          {cutMode && <CutRanges cuts={cuts} selected={selected} marks={marks} duration={duration} />}
+          {!cutMode && range && (
+            <>
+              <div className="ed-dim" style={{ left: 0, width: pct(range.start) }} />
+              <div className="ed-dim" style={{ left: pct(range.end), right: 0 }} />
+              <div className="ed-keep" style={{ left: pct(range.start), width: pct(range.end - range.start) }} />
+              <div className="ed-handle" style={{ left: pct(range.start) }} />
+              <div className="ed-handle" style={{ left: pct(range.end) }} />
+              <RangeTags range={range} duration={duration} trackPx={(viewWidthPx || 640) * zoom} />
+            </>
+          )}
+          <div className="ed-playhead" style={{ left: pct(now) }} />
+        </div>
+      </div>
+
+      {/* Vertically aligned effect lanes (floating corner badges, synchronized zoom/pan) */}
+      {props.masks.length > 0 && (
+        <RangeLane
+          title={dict.masks.lane}
+          label={dict.masks.laneLabel}
+          tag={(i) => `#${i + 1}`}
+          trackStyle={trackStyle}
+          masks={props.masks}
+          selected={props.maskSel}
+          now={now}
+          duration={duration}
+          video={v}
+          onSelect={props.onMaskSelect}
+          onTime={props.onMaskTime}
+        />
+      )}
+      {props.overlays.length > 0 && (
+        <RangeLane
+          variant="overlay"
+          title={dict.overlays.lane}
+          label={dict.overlays.laneLabel}
+          tag={(i) => `${props.overlays[i]?.image ? "▣" : "▶"} ${i + 1}`}
+          trackStyle={trackStyle}
+          masks={props.overlays}
+          selected={props.overlaySel}
+          now={now}
+          duration={duration}
+          video={v}
+          onSelect={props.onOverlaySelect}
+          onTime={props.onOverlayTime}
+        />
+      )}
+
+      {/* Bottom Viewport Navigator Slider (pan + left/right zoom handles + minimap) */}
+      <TimelineNavigator
+        view={view}
+        onChange={setView}
+        duration={duration}
+        now={now}
+        cutMode={cutMode}
+        range={range}
+        cuts={cuts}
+      />
+
       {data.thumbError && <p className="error small">{w.thumbError(say(dict, data.thumbError))}</p>}
       {data.waveError && <p className="error small">{w.waveError(say(dict, data.waveError))}</p>}
     </section>
   );
 }
 
-/**
- * "IN 00:05.467" right of the IN handle and "OUT …" left of the OUT handle, like the mockup. Near an
- * end of the track a tag turns to the other side of its handle, and when the two would overlap
- * (a short range) the OUT tag drops one row.
- */
+/** Bottom overview range bar: drag thumb to pan, drag either edge to zoom, click track to jump. */
+function TimelineNavigator({
+  view,
+  onChange,
+  duration,
+  now,
+  cutMode,
+  range,
+  cuts,
+}: {
+  view: Viewport;
+  onChange: (next: Viewport) => void;
+  duration: number;
+  now: number;
+  cutMode: boolean;
+  range: TrimRange | null;
+  cuts: Range[];
+}) {
+  const w = useT().timeline;
+  const trackRef = useRef<HTMLDivElement>(null);
+  const [dragMode, setDragMode] = useState<"move" | "left" | "right" | null>(null);
+  const pct = (t: number) => `${(Math.max(0, Math.min(duration, t)) / duration) * 100}%`;
+
+  const onTrackDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest(".ed-tl-nav-thumb")) return;
+    const el = trackRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const frac = (e.clientX - r.left) / Math.max(1, r.width);
+    onChange(clampView(frac - view.width / 2, view.width));
+  };
+
+  const onThumbDown = (e: PointerEvent<HTMLElement>, mode: "move" | "left" | "right") => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const el = trackRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const startX = e.clientX;
+    const origStart = view.start;
+    const origEnd = view.start + view.width;
+    setDragMode(mode);
+
+    const onMove = (ev: globalThis.PointerEvent) => {
+      const df = (ev.clientX - startX) / Math.max(1, r.width);
+      if (mode === "move") {
+        onChange(clampView(origStart + df, origEnd - origStart));
+      } else if (mode === "left") {
+        const nextStart = Math.max(0, Math.min(origEnd - MIN_VIEW_WIDTH, origStart + df));
+        onChange(clampView(nextStart, origEnd - nextStart));
+      } else {
+        const nextEnd = Math.min(1, Math.max(origStart + MIN_VIEW_WIDTH, origEnd + df));
+        onChange(clampView(origStart, nextEnd - origStart));
+      }
+    };
+    const onUp = () => {
+      setDragMode(null);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
+  const zoomed = view.width < 0.999;
+
+  return (
+    <div className="ed-tl-nav" role="group" aria-label={w.panLabel}>
+      <span className="ed-tl-nav-label">{w.panLabel}</span>
+      <div ref={trackRef} className="ed-tl-nav-track" title={w.panHint} onPointerDown={onTrackDown}>
+        {!cutMode && range && (
+          <span
+            className="ed-tl-nav-mini keep"
+            style={{ left: pct(range.start), width: pct(range.end - range.start) }}
+            aria-hidden="true"
+          />
+        )}
+        {cutMode &&
+          cuts.map((c, i) => (
+            <span
+              key={i}
+              className="ed-tl-nav-mini cut"
+              style={{ left: pct(c.start), width: pct(c.end - c.start) }}
+              aria-hidden="true"
+            />
+          ))}
+        <span className="ed-tl-nav-ph" style={{ left: pct(now) }} aria-hidden="true" />
+        <div
+          className={dragMode ? "ed-tl-nav-thumb dragging" : "ed-tl-nav-thumb"}
+          style={{ left: `${view.start * 100}%`, width: `${view.width * 100}%` }}
+          onPointerDown={(e) => onThumbDown(e, "move")}
+        >
+          <span className="ed-tl-nav-grip" onPointerDown={(e) => onThumbDown(e, "left")} />
+          <span className="ed-tl-nav-grip" onPointerDown={(e) => onThumbDown(e, "right")} />
+        </div>
+      </div>
+      <button
+        type="button"
+        className="ed-btn ghost xs"
+        disabled={!zoomed}
+        title={w.fitAllTitle}
+        onClick={() => onChange({ start: 0, width: 1 })}
+      >
+        {w.fitAll}
+      </button>
+    </div>
+  );
+}
+
 function RangeTags({ range, duration, trackPx }: { range: TrimRange; duration: number; trackPx: number }) {
   const inText = `IN ${formatTime(range.start)}`;
   const outText = `OUT ${formatTime(range.end)}`;
@@ -402,18 +541,13 @@ function RangeTags({ range, duration, trackPx }: { range: TrimRange; duration: n
 
 const TAG_GAP = 6;
 
-/** 구간 제거: hatched removed ranges with their number, the selected one brighter, and the I · O marks. */
 function CutRanges({ cuts, selected, marks, duration }: { cuts: Range[]; selected: number | null; marks: Marks; duration: number }) {
   const pct = (t: number) => `${(Math.max(0, Math.min(duration, t)) / duration) * 100}%`;
   const { start: ms, end: me } = marks;
   return (
     <>
       {cuts.map((c, i) => (
-        <div
-          key={i}
-          className={i === selected ? "ed-cut selected" : "ed-cut"}
-          style={{ left: pct(c.start), width: pct(c.end - c.start) }}
-        >
+        <div key={i} className={i === selected ? "ed-cut selected" : "ed-cut"} style={{ left: pct(c.start), width: pct(c.end - c.start) }}>
           <span className="ed-cut-tag">#{i + 1}</span>
         </div>
       ))}
@@ -436,16 +570,12 @@ function CutRanges({ cuts, selected, marks, duration }: { cuts: Range[]; selecte
   );
 }
 
-/**
- * A row under the track (가리기 · 올리기): one bar per item over its times. A press picks the item
- * under it (pressing again where items overlap picks the next one); the selected item's ends drag
- * like the IN / OUT handles (on frame starts, a frame apart).
- */
 function RangeLane({
   title,
   label,
   tag,
   variant,
+  trackStyle,
   masks,
   selected,
   now,
@@ -458,6 +588,7 @@ function RangeLane({
   label: string;
   tag: (index: number) => string;
   variant?: string;
+  trackStyle: { width: string; transform: string };
   masks: TrimRange[];
   selected: number | null;
   now: number;
@@ -490,7 +621,6 @@ function RangeLane({
     const t = timeAt(el, e.clientX);
     const under = masks.map((m, i) => (t >= m.start && t < m.end ? i : -1)).filter((i) => i >= 0);
     if (under.length === 0) return;
-    // Pressing again where boxes overlap goes on to the next one.
     const cur = selected !== null ? under.indexOf(selected) : -1;
     onSelect(cur >= 0 ? under[(cur + 1) % under.length] : under[0]);
   };
@@ -503,35 +633,34 @@ function RangeLane({
     drag.current = null;
   };
   return (
-    <div
-      className={variant ? `ed-mask-lane ${variant}` : "ed-mask-lane"}
-      role="group"
-      aria-label={label}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={end}
-      onPointerCancel={end}
-      onLostPointerCapture={end}
-    >
-      <span className="ed-mask-lane-title" aria-hidden="true">
+    <div className={variant ? `ed-mask-lane ${variant}` : "ed-mask-lane"} role="group" aria-label={label}>
+      <span className="ed-mask-lane-badge" aria-hidden="true">
         {title}
       </span>
-      {masks.map((m, i) => (
-        <span key={i} className={i === selected ? "ed-mask-bar selected" : "ed-mask-bar"} style={{ left: pct(m.start), width: pct(m.end - m.start) }}>
-          {tag(i)}
-        </span>
-      ))}
-      <span className="ed-mask-lane-now" style={{ left: pct(now) }} aria-hidden="true" />
+      <div
+        className="ed-mask-lane-inner"
+        style={trackStyle}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={end}
+        onPointerCancel={end}
+        onLostPointerCapture={end}
+      >
+        {masks.map((m, i) => (
+          <span key={i} className={i === selected ? "ed-mask-bar selected" : "ed-mask-bar"} style={{ left: pct(m.start), width: pct(m.end - m.start) }}>
+            {tag(i)}
+          </span>
+        ))}
+        <span className="ed-mask-lane-now" style={{ left: pct(now) }} aria-hidden="true" />
+      </div>
     </div>
   );
 }
 
-/** About how wide a tag is (11px bold monospace + padding). */
 function tagWidth(text: string): number {
   return text.length * 6.8 + 12;
 }
 
-/** One 1px tick per keyframe in the 8px row above the thumbnails; scales with the zoom. */
 const KeyframeTicks = memo(function KeyframeTicks({ keyframes, duration }: { keyframes: number[]; duration: number }) {
   const d = useMemo(
     () =>
@@ -565,17 +694,6 @@ const Thumbs = memo(function Thumbs({ strip, duration }: { strip: ThumbnailStrip
   );
 });
 
-/** Where fraction `f` of the track is, in px from the scroll viewport's left edge. */
-function playheadX(scroll: HTMLElement, track: HTMLElement, f: number): number {
-  const s = scroll.getBoundingClientRect();
-  const t = track.getBoundingClientRect();
-  return t.left + f * t.width - s.left;
-}
-
-/**
- * Enough tiles to cover the visible track without stretching much (more per zoom level), and
- * waveform buckets for one per device pixel at the deepest zoom.
- */
 function timelineSize(view: HTMLElement | null, info: MediaInfo) {
   const width = view?.clientWidth || 900;
   const dpr = window.devicePixelRatio || 1;
@@ -586,7 +704,6 @@ function timelineSize(view: HTMLElement | null, info: MediaInfo) {
   return {
     tiles: Math.max(4, Math.min(60, Math.round(width / tileWidth))),
     height: Math.min(360, Math.round(THUMB_HEIGHT * dpr)),
-    // preview::MAX_WAVEFORM_BUCKETS
     buckets: Math.max(200, Math.min(20_000, Math.round(width * dpr * MAX_ZOOM))),
   };
 }

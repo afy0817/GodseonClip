@@ -1,128 +1,90 @@
-/* 일괄 변환 screen — layout and colours of the canvas mockup Convert.dc.html. Tokens: src/styles.css.
-   The header, the split layout (only the panel and the list scroll) and the panel's controls are
-   the editor's (editor.css). Class names start with `cv-` (editor.css has many `ed-` ones). */
+/* Batch convert workspace — resizable table, slim footer statusbar, modern neutral dark inspector. */
 
-/* The list column scrolls on its own, beside the settings panel. */
-.cv.ed-split .ed-main {
-  overflow-y: auto;
-  overscroll-behavior: contain;
+.cv-top-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
 }
 
-/* Both columns are stacks of rows: padding inside, a hairline below, nothing between. */
-.cv-main > *,
-.cv-aside .ed-aside-scroll > * {
+.cv-top-title h1 {
   margin: 0;
-  padding: var(--pad-y) var(--pad-x);
-  border-bottom: 1px solid var(--line);
-}
-
-/* Title bars (the list's, the panel's): their own fill and hairline. */
-.cv-main > .cv-table-wrap {
-  padding: 0;
-}
-
-.cv-main > .cv-head,
-.cv-aside .ed-aside-scroll > .ed-h2 {
-  padding-top: 8px;
-  padding-bottom: 8px;
-  background: var(--title-bg);
-  border-bottom-color: var(--title-line);
-}
-
-/* ---------------------------------------------------------------- drop zone */
-
-.cv-drop {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  background: var(--panel-2);
-}
-
-/* Files over the window: the row lights up, with a dashed edge inside it. */
-.cv-drop.over {
-  background: var(--blue-bg);
-  outline: 1px dashed var(--blue);
-  outline-offset: -4px;
-}
-
-.cv-drop-text {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  min-width: 0;
-}
-
-.cv-drop-text > div {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.cv-drop-text b {
   font-size: 14px;
   font-weight: 600;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 
-.cv-drop-text > div > span {
+.cv-top-sub {
+  font-size: 12px;
   color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.cv-drop.blocked .cv-drop-text > div > span {
-  color: var(--orange);
+.cv-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
-.cv-drop-icon {
+.cv-main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg);
+}
+
+/* Top notices / alerts */
+.cv-banner {
   flex: none;
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius);
-  background: #1a2233;
-  color: var(--blue-link);
-}
-
-.cv-drop-actions {
-  display: flex;
-}
-
-.cv-drop-actions .ed-btn + .ed-btn {
-  border-left: 0;
-}
-
-.cv-notices {
-  display: flex;
-  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  background: var(--orange-bg);
-  color: var(--orange);
-  font-size: 13px;
+  margin: 10px 14px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--amber-line);
+  border-radius: var(--r-md);
+  background: var(--amber-bg);
+  color: #f3dbb0;
+  font-size: 12.5px;
 }
 
-.cv-notices ul {
+.cv-banner.bad {
+  border-color: var(--red-line);
+  background: var(--red-bg);
+  color: #ffd3ca;
+}
+
+.cv-banner.info {
+  border-color: var(--blue-line);
+  background: var(--blue-bg);
+  color: #d6e4ff;
+}
+
+.cv-banner > svg {
+  flex: none;
+}
+
+.cv-banner > div:first-of-type {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cv-banner p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.cv-banner ul {
   margin: 0;
   padding-left: 18px;
-  overflow-wrap: anywhere;
-}
-
-/* 우클릭 변환 without a 대표 프리셋: what came, how to pick one, the way to 고급. */
-.cv-quick > div:first-child {
-  min-width: 0;
-}
-
-.cv-quick b {
-  display: block;
-  font-weight: 600;
-}
-
-.cv-quick p {
-  margin: 4px 0 0;
-  color: var(--text-2);
   overflow-wrap: anywhere;
 }
 
@@ -130,106 +92,190 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
-/* ---------------------------------------------------------------- list */
-
-.cv-head {
+/* Main table or empty drop host */
+.cv-content {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  overflow: hidden;
 }
 
-.cv-head h1 {
-  margin: 0;
-  font-family: "Space Grotesk", var(--font);
-  font-size: 15px;
+.cv-empty-drop {
+  flex: 1 1 auto;
+  margin: 14px;
+  padding: 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 1.5px dashed var(--line-3);
+  border-radius: var(--r-lg);
+  background: var(--surface-1);
+  text-align: center;
+  transition: border-color 0.14s, background 0.14s;
+}
+
+.cv-empty-drop.over {
+  border-color: var(--blue);
+  background: var(--blue-bg);
+}
+
+.cv-empty-drop.blocked span {
+  color: var(--amber);
+}
+
+.cv-empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-md);
+  background: var(--surface-3);
+  border: 1px solid var(--line-2);
+  color: var(--blue-link);
+}
+
+.cv-empty-drop b {
+  font-size: 14.5px;
   font-weight: 600;
+  color: var(--text);
 }
 
-.cv-head h1 span {
-  font-family: var(--font);
-  font-size: 13px;
-  font-weight: 400;
+.cv-empty-drop span {
+  font-size: 12.5px;
   color: var(--dim);
+  max-width: 480px;
 }
 
-.cv-head .link:disabled {
-  color: #7c8494;
-  text-decoration: none;
-  cursor: default;
+.cv-empty-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
 }
 
+.cv-drop-overlay {
+  position: absolute;
+  inset: 12px;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1.5px dashed var(--blue);
+  border-radius: var(--r-lg);
+  background: rgba(16, 24, 42, 0.92);
+  color: var(--blue-link);
+  pointer-events: none;
+}
+
+.cv-drop-overlay b {
+  color: var(--text);
+  font-size: 14px;
+}
+
+.cv-drop-overlay span {
+  color: var(--dim);
+  font-size: 12px;
+}
+
+/* Resizable table */
 .cv-table-wrap {
-  container-type: inline-size;
-  overflow-x: auto;
-  background: var(--panel-2);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
-/* Fixed columns (widths on the header cells): the file name takes what is left and gives way
-   (ellipsis, full path on hover). Narrower than 860 px — the window's minimum width leaves about
-   580, the default 1200 about 820 — codec · size · length · bytes fold into a line under the name,
-   so the name keeps room (at 820 with every column it had about 150 px); 예상 크기 and 상태 stay. */
 .cv-table {
   width: 100%;
-  min-width: 680px;
   border-collapse: collapse;
   table-layout: fixed;
 }
 
-.cv-col-check {
-  width: 52px;
-}
-
-.cv-col-codec {
-  width: 104px;
-}
-
-.cv-col-size {
-  width: 144px;
-}
-
-.cv-col-num {
-  width: 68px;
-}
-
-.cv-col-est {
-  width: 92px;
-}
-
-.cv-col-state {
-  width: 140px;
-}
-
-.cv-table th {
-  padding: 6px 8px;
-  color: var(--dim);
-  font-size: 12px;
-  font-weight: 500;
-  text-align: left;
-}
-
-/* On the row, not the cells: also under the columns folded away below 860 px. */
-.cv-table thead tr {
+.cv-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 34px;
+  padding: 0 10px;
+  background: var(--surface-2);
   border-bottom: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.cv-table thead th.cv-th-check {
+  padding: 0 4px;
+  text-align: center;
+}
+
+.cv-th-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.col-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  z-index: 3;
+}
+
+.col-resizer::after {
+  content: "";
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  right: 2px;
+  width: 1.5px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background 0.12s;
+}
+
+.cv-table thead th:hover .col-resizer::after {
+  background: var(--line-3);
+}
+
+.col-resizer:hover::after,
+.col-resizer.active::after {
+  background: var(--blue);
+  width: 2px;
 }
 
 .cv-table td {
-  padding: 4px 8px;
-  border-bottom: 1px solid #1c1f27;
+  height: 44px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--line);
   vertical-align: middle;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.cv-table tbody tr:last-child td {
-  border-bottom: none;
+.cv-table tbody tr:hover td {
+  background: rgba(255, 255, 255, 0.02);
 }
 
-.cv-table th:first-child,
 .cv-table td:first-child {
-  padding: 0 0 0 calc(var(--pad-x) - 8px);
+  padding: 0 4px;
+  text-align: center;
 }
 
 .cv-table .num {
@@ -237,21 +283,23 @@
 }
 
 .cv-table td.mono {
-  font-size: 12.5px;
-  overflow-wrap: normal;
-  white-space: nowrap;
+  font-size: 12px;
 }
 
 .cv-dim {
   color: var(--text-2);
-  font-size: 13px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 12.5px;
 }
 
-.cv-name {
-  overflow: hidden;
+.cv-codec-pill {
+  display: inline-block;
+  padding: 2px 7px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-xs);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 11px;
 }
 
 .cv-name b,
@@ -263,52 +311,35 @@
 }
 
 .cv-name b {
+  font-size: 12.5px;
   font-weight: 600;
+  color: var(--text);
 }
 
 .cv-table tr:not(.on) .cv-name b {
-  color: var(--text-2);
-}
-
-.cv-name span {
-  font-size: 11.5px;
   color: var(--dim);
 }
 
-.cv-name .cv-meta {
-  display: none;
-  color: var(--text-2);
-}
-
-@container (max-width: 860px) {
-  .cv-table {
-    min-width: 0;
-  }
-
-  .cv-table .cv-wide {
-    display: none;
-  }
-
-  .cv-name .cv-meta {
-    display: block;
-  }
+.cv-name span {
+  font-size: 11px;
+  color: var(--dim);
 }
 
 .cv-check {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   cursor: pointer;
 }
 
 .cv-check input,
 .cv-checks input {
-  width: 18px;
-  height: 18px;
+  width: 15px;
+  height: 15px;
   margin: 0;
-  accent-color: #3d74e8;
+  accent-color: var(--blue);
   cursor: inherit;
 }
 
@@ -316,21 +347,16 @@
   cursor: default;
 }
 
-.cv-table td.cv-empty {
-  padding: 24px var(--pad-x);
-  color: var(--dim);
-  text-align: center;
-}
-
 .cv-state {
   display: inline-block;
   max-width: 100%;
   padding: 2px 8px;
   border: 1px solid transparent;
-  border-radius: var(--radius);
-  background: #1f2430;
+  border-radius: 99px;
+  background: var(--surface-3);
   color: var(--text-2);
-  font-size: 12px;
+  font-size: 11.5px;
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -344,51 +370,39 @@
 }
 
 .cv-state.busy {
-  background: #23324f;
+  background: var(--blue-strong);
   color: #fff;
 }
 
 .cv-state.done {
-  background: #15261d;
-  border-color: #24452f;
-  color: #8fd8a8;
+  background: var(--green-bg);
+  border-color: var(--green-line);
+  color: var(--green);
 }
 
 .cv-state.bad {
-  background: transparent;
-  border-color: #5a3a26;
-  color: var(--orange);
+  background: var(--red-bg);
+  border-color: var(--red-line);
+  color: #ffb8ac;
 }
 
 .cv-state.muted {
   background: transparent;
   border-color: var(--line-2);
-  color: #8b93a1;
+  color: var(--dim);
 }
 
-.cv-foot {
-  margin: 0;
-  font-size: 12px;
-  color: #8b93a1;
-}
-
-/* 예상 크기: a number in blue (as the mockup), what is still going on in grey. */
 .cv-table td.cv-est {
   font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .cv-table td.cv-est.est {
   font-family: var(--mono);
-  font-size: 12.5px;
   color: var(--blue-link);
 }
 
 .cv-table td.cv-est.plain {
   font-family: var(--mono);
-  font-size: 12.5px;
 }
 
 .cv-table td.cv-est.busy {
@@ -396,211 +410,235 @@
 }
 
 .cv-table td.cv-est.muted {
-  color: #8b93a1;
+  color: var(--dim);
 }
 
 .cv-table td.cv-est.bad {
-  color: var(--orange);
+  color: var(--amber);
   cursor: help;
 }
 
-/* The settings just changed: these are the old ones' estimates until the new ones arrive. */
 .cv-table td.cv-est.stale,
 .cv-est-total.stale {
   opacity: 0.4;
 }
 
-/* ---------------------------------------------------------------- settings panel */
-
-.cv-ffmpeg {
+/* Slim bottom statusbar */
+.cv-statusbar {
+  flex: none;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  color: var(--blue);
-}
-
-.cv-ffmpeg.bad {
-  background: var(--orange-bg);
-  color: var(--orange);
-}
-
-.cv-ffmpeg > svg {
-  flex: none;
-}
-
-.cv-ffmpeg > div {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  color: var(--text);
-}
-
-.cv-ffmpeg b {
-  font-weight: 600;
-}
-
-.cv-ffmpeg .mono {
-  font-size: 12px;
+  height: 34px;
+  padding: 0 14px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-1);
+  font-size: 11.5px;
   color: var(--dim);
 }
 
-.cv-ffmpeg .link,
-.cv-row .link,
-.cv-save .link {
-  align-self: center;
+.cv-status-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* Drawn like the mockup's (44 px, dark, a chevron): WebKit ignores the height of a native pop-up. */
+.cv-ffmpeg-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 99px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cv-ffmpeg-pill:hover {
+  border-color: var(--line-3);
+  color: var(--text);
+}
+
+.cv-ffmpeg-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.cv-ffmpeg-dot.ok {
+  background: var(--green);
+}
+
+.cv-ffmpeg-dot.bad {
+  background: var(--amber);
+}
+
+/* Right inspector specifics */
 .cv-select {
   width: 100%;
+  height: var(--control-h);
   min-height: var(--control-h);
-  padding: 0 32px 0 12px;
+  padding: 0 30px 0 10px;
   -webkit-appearance: none;
   appearance: none;
   background: var(--field)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3aab7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")
-    no-repeat right 10px center / 14px;
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239a9ea8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")
+    no-repeat right 10px center / 12px 12px;
   border: 1px solid var(--line-2);
-  border-radius: var(--radius);
+  border-radius: var(--r-sm);
   color: var(--text);
   font: inherit;
+  font-size: 12.5px;
   text-overflow: ellipsis;
   cursor: pointer;
 }
 
+.cv-select:hover:not(:disabled) {
+  border-color: var(--line-3);
+}
+
 .cv-select:disabled {
-  color: #7c8494;
+  color: var(--dim-2);
   cursor: default;
 }
 
 .cv-row {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px 12px;
+  gap: 8px;
 }
 
 .cv-row .link:disabled {
-  color: #7c8494;
+  color: var(--dim-2);
   cursor: default;
-}
-
-/* 고급 설정: its toggle is the group's title bar, the settings under it a padded block. */
-.cv-aside .ed-aside-scroll > .ed-group:has(> .cv-adv-toggle) {
-  padding: 0;
-  gap: 0;
 }
 
 .cv-adv-toggle {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: var(--control-h);
-  padding: 0 var(--pad-x);
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--title-bg);
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
   color: var(--text);
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
 }
 
-.cv-adv-toggle span {
+.cv-adv-toggle:hover {
+  border-color: var(--line-2);
+}
+
+.cv-adv-state {
   font-weight: 400;
+  font-size: 11.5px;
   color: var(--dim);
 }
 
 .cv-adv {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: var(--pad-y) var(--pad-x);
-  border-top: 1px solid var(--title-line);
+  gap: 10px;
+  padding-top: 6px;
 }
 
 .cv-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.cv-grid > .ed-group + .ed-group .cv-select {
-  border-left: 0;
+  gap: 8px;
 }
 
 .cv-checks {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 
 .cv-checks label {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 32px;
+  gap: 8px;
+  min-height: 26px;
+  font-size: 12.5px;
   cursor: pointer;
 }
 
 .cv-save-actions {
   display: flex;
-  gap: 12px;
+  gap: 10px;
 }
 
 .cv-path {
-  font-size: 12px;
+  font-size: 11.5px;
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cv-name-rule {
   display: flex;
   align-items: center;
-  gap: 4px;
-  font-size: 13px;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--dim);
 }
 
-/* `.mono` breaks anywhere; "{이름}" and ".webm" stay whole beside the field. */
 .cv-name-rule > span {
   flex: none;
   white-space: nowrap;
-  overflow-wrap: normal;
 }
 
 .cv-name-rule .ed-input {
   flex: 1 1 auto;
   min-width: 0;
-  min-height: 36px;
+  height: 30px;
+  min-height: 30px;
   padding: 0 8px;
-  font-size: 13px;
+  font-size: 12.5px;
 }
-
-/* The panel's fixed foot (editor.css `.ed-aside-foot`): totals and notes as rows, 변환 시작 the full width. */
 
 .cv-totals {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
-  gap: 4px 12px;
+  gap: 4px 10px;
 }
 
 .cv-total {
+  font-size: 12px;
   color: var(--dim);
 }
 
 .cv-est-total {
   color: var(--text-2);
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .cv-est-total.mono {
   color: var(--text);
-  font-size: 15px;
+  font-size: 13.5px;
+  font-weight: 600;
 }
 
 .cv-saving {
-  color: var(--blue-link);
+  color: var(--green);
+}
+
+.cv-queued-note {
+  margin: 0;
 }
 
 .cv-refused {

@@ -1,8 +1,5 @@
-// 업데이트 확인 (2026-11-30, user request "github 기반으로 업데이트 체크"): one request to GitHub's
-// `releases/latest` when the app starts (켤 때 새 버전 확인, on by default — off on the settings
-// screen) or on 지금 확인. A newer release puts a dot on the header's settings button, a notice over
-// the screen (start only) and 받기 · 릴리즈 노트 · 이 버전 건너뛰기 on the settings screen's card.
-// 받기 opens the installer in the browser; installing in the app is not done (stage 2).
+// Update check (stage 1): one GitHub releases/latest request at start (when auto-check is on) or on demand.
+// Hidden automatically when managed by Microsoft Store (MSIX).
 
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -17,7 +14,6 @@ interface UpdateState {
   check: UpdateCheck;
   os: string | undefined;
   managedByStore: boolean;
-  /** A newer release the user did not skip. */
   pending: Release | null;
   checkNow: () => void;
   setAuto: (auto: boolean) => void;
@@ -26,7 +22,6 @@ interface UpdateState {
 
 const UpdateContext = createContext<UpdateState | null>(null);
 
-/** `releases/latest`, or null when the repository has none; throws with a short reason. */
 async function fetchLatest(): Promise<Release | null> {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), 15_000);
@@ -40,7 +35,6 @@ async function fetchLatest(): Promise<Release | null> {
   }
 }
 
-/** One per app (App.tsx): checks at start when 켤 때 확인 is on, and holds the result for every screen. */
 export function UpdateProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<UpdateSettings | null>(null);
   const [check, setCheck] = useState<UpdateCheck>({ state: "idle" });
@@ -116,12 +110,18 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** The header's settings button: a newer release waits (its dot and label). */
 export function usePendingUpdate(): Release | null {
   return useContext(UpdateContext)?.pending ?? null;
 }
 
-/** Over the screen's bottom right after the start check found a newer release. */
+export function useUpdateMeta(): { managedByStore: boolean; currentVersion: string | null } {
+  const ctx = useContext(UpdateContext);
+  return {
+    managedByStore: ctx?.managedByStore ?? false,
+    currentVersion: ctx?.settings?.current ?? null,
+  };
+}
+
 function UpdateNotice({ release, os, onSkip, onClose }: { release: Release; os: string | undefined; onSkip: () => void; onClose: () => void }) {
   const t = useT();
   const w = t.update;
@@ -156,7 +156,6 @@ function UpdateNotice({ release, os, onSkip, onClose }: { release: Release; os: 
   );
 }
 
-/** The settings screen's 앱 업데이트 card. */
 export function UpdateCard() {
   const s = useContext(UpdateContext);
   const t = useT();
@@ -192,6 +191,7 @@ export function UpdateCard() {
           </button>
         </div>
       </div>
+      <hr className="insp-divider" />
       <div className="up-card-foot">
         <label className="up-auto">
           <input type="checkbox" checked={settings.auto} onChange={(e) => s.setAuto(e.target.checked)} />

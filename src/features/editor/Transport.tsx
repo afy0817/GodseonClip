@@ -7,23 +7,36 @@ import type { Player } from "./usePlayer";
 interface Props {
   player: Player;
   duration: number;
+  /** Result duration to show beside the timecode; null when unavailable or invalid. */
+  resultLength: number | null;
   enabled: boolean;
   mode: EditorMode;
   onMarkIn: () => void;
   onMarkOut: () => void;
-  /** 구간 제거: add the marked range; null while there is nothing to add. */
+  /** Cut mode: add the marked range; null while there is nothing to add. */
   onAdd: (() => void) | null;
 }
 
 /**
- * Play / step buttons, the clock, and from the playhead: IN / OUT (자르기) or the start / end of
- * the next range to remove and 추가 (구간 제거). Shortcuts: EditorScreen.
+ * Protected 3-slot transport bar: left timecode + result length chip, center playback cluster,
+ * right mark/cut buttons. Each slot enforces min-width and nowrap so narrow windows never overlap.
  */
-export function Transport({ player, duration, enabled, mode, onMarkIn, onMarkOut, onAdd }: Props) {
-  const w = useT().transport;
+export function Transport({ player, duration, resultLength, enabled, mode, onMarkIn, onMarkOut, onAdd }: Props) {
+  const t = useT();
+  const w = t.transport;
   const cut = mode === "cut";
   return (
     <div className="ed-transport">
+      <div className="ed-transport-left">
+        <div className="ed-clock mono" aria-label={w.playhead}>
+          <span>{formatTime(player.now)}</span>
+          <span className="ed-clock-total"> / {formatTime(duration)}</span>
+        </div>
+        {enabled && resultLength !== null && (
+          <span className="chip accent mono">{t.editor.resultLengthShort(formatTime(resultLength))}</span>
+        )}
+      </div>
+
       <div className="ed-tbtns">
         <button
           type="button"
@@ -77,15 +90,10 @@ export function Transport({ player, duration, enabled, mode, onMarkIn, onMarkOut
         </button>
       </div>
 
-      <div className="ed-clock mono" aria-label={w.playhead}>
-        <span>{formatTime(player.now)}</span>
-        <span className="ed-clock-total"> / {formatTime(duration)}</span>
-      </div>
-
       <div className="ed-marks">
         <button
           type="button"
-          className={cut ? "ed-btn" : "ed-btn mark"}
+          className="ed-btn sm"
           disabled={!enabled}
           onClick={onMarkIn}
           aria-keyshortcuts="I"
@@ -95,7 +103,7 @@ export function Transport({ player, duration, enabled, mode, onMarkIn, onMarkOut
         </button>
         <button
           type="button"
-          className={cut ? "ed-btn" : "ed-btn mark"}
+          className="ed-btn sm"
           disabled={!enabled}
           onClick={onMarkOut}
           aria-keyshortcuts="O"
@@ -106,7 +114,7 @@ export function Transport({ player, duration, enabled, mode, onMarkIn, onMarkOut
         {cut && (
           <button
             type="button"
-            className="ed-btn cut"
+            className="ed-btn sm danger"
             disabled={!enabled || !onAdd}
             onClick={onAdd ?? undefined}
             aria-keyshortcuts="A"

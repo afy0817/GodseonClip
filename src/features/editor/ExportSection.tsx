@@ -27,49 +27,32 @@ import type { ExportEncodersState } from "./useExportEncoders";
 import { PresetBar } from "../presets/PresetBar";
 import { exportChoiceOf, matchingExport, presetFromExport } from "../presets/presetView";
 import { usePresets } from "../presets/usePresets";
-import { TargetCards } from "../presets/PanelMode";
+import { PanelModeSwitch, TargetCards } from "../presets/PanelMode";
 import { applyExportTarget, EXPORT_TARGETS, type ExportCardContext, exportTargetBlock, exportTargetOf } from "../presets/targets";
 
 export interface ExportProps {
   info: MediaInfo | null;
   choice: ExportChoice;
   onChoice: (c: ExportChoice) => void;
-  /** 화면 효과 are on: the export is 정밀 (무손실 would turn them off). */
   effectsOn: boolean;
-  /** The result's size with 화면 효과 (정밀); null: the source's. */
   picture: [number, number] | null;
-  /** The picture's size after the 화면 효과 (the upright source's without them): what GIF 크기 makes smaller. */
   shown: [number, number] | null;
-  /** 구간 제거 is named `_cut` (lossless: pieces joined by stream copy). */
   editor: EditorMode;
   encoders: ExportEncodersState;
-  /** Playing length of the result; null while the range is invalid. */
   length: number | null;
-  /** 정밀: the test encode of the result (크기). */
   estimate: ExportEstimate;
-  /** The range is the whole file (a conversion: no `_trim` in the name). */
   whole: boolean;
   canExport: boolean;
-  /** The queue item of this file's last export (its progress is in the header's notifications). */
   item: QueueItem | null;
-  /** The export is being planned and queued. */
   starting: boolean;
   error: Msg | null;
   onExport: () => void;
-  /** 간편 (목적 cards) · 고급 (every setting and the presets). */
   panelMode: PanelMode;
-  /** What decides which 목적 cards can be picked now. */
+  onPanelMode: (m: PanelMode) => void;
+  onOpenExport?: () => void;
   cards: ExportCardContext;
 }
 
-/**
- * Export: 간편 — a 목적 card (targets.ts) sets what suits it — or 고급: lossless stream copy, or
- * precise re-encoding to the same codec, H.264, H.265, AV1, VP9 (WebM) or a GIF (canvas
- * Editor.dc.html), with 프레임레이트, 해상도 · 10비트 (or GIF 크기) when re-encoding, and the presets. The choices scroll with the
- * panel; what the result will be and 내보내기 are its fixed foot (`ExportFooter`, the same props).
- * 내보내기 adds a 작업 큐 item — its progress, cancel and result are in the header's notification
- * center (features/notify) — and pressing it again while the item runs adds another one.
- */
 export function ExportSection(props: ExportProps) {
   const { info, choice, onChoice, editor, encoders } = props;
   const t = useT();
@@ -82,16 +65,13 @@ export function ExportSection(props: ExportProps) {
   const simple = props.panelMode === "simple";
 
   const set = (patch: Partial<ExportChoice>) => onChoice({ ...choice, ...patch });
-  // Re-encoding codecs need 정밀; going back to lossless keeps the source codec (as in the mockup).
   const pickCodec = (codec: OutputCodec) => set(codec === "source" ? { codec } : { codec, mode: "precise" });
-  // Known after the first encoder test: a codec with no working encoder cannot be picked.
   const unavailable = (codec: OutputCodec): string | null => {
     if (!encoders.encoders || !v) return null;
     const target = targetCodec(codec, v.codec);
     return encoderFor(encoders.encoders, target) ? null : missingEncoderText(t, target);
   };
   const line = info ? encoderLine(t, info, choice, encoders.encoders) : null;
-  // A GIF needs no encoder test: its line is there at once.
   const codecHelp = !precise
     ? w.codecHint
     : gif
@@ -110,6 +90,15 @@ export function ExportSection(props: ExportProps) {
 
   return (
     <div className="ed-section">
+      <div className="ed-sec-head-row">
+        <div className="ed-sec-head">
+          <h3>{w.title}</h3>
+        </div>
+        <PanelModeSwitch mode={props.panelMode} onMode={props.onPanelMode} />
+      </div>
+
+      <hr className="insp-divider" />
+
       {simple ? (
         <TargetCards
           ids={EXPORT_TARGETS}
@@ -126,6 +115,8 @@ export function ExportSection(props: ExportProps) {
             buildPreset={(base) => presetFromExport(choice, base)}
             onApply={(p) => onChoice(exportChoiceOf(p))}
           />
+
+          <hr className="insp-divider" />
 
           <div className="ed-group" role="group" aria-label={w.mode}>
             <span className="ed-label">{w.mode}</span>
@@ -183,18 +174,21 @@ export function ExportSection(props: ExportProps) {
           </div>
 
           {precise && (
-            <div className="ed-group" role="group" aria-label={w.quality}>
-              <span className="ed-label">{w.quality}</span>
-              <div className="ed-seg">
-                {qualities(t).map((q) => (
-                  <button key={q.value} type="button" aria-pressed={choice.quality === q.value} onClick={() => set({ quality: q.value })}>
-                    <b>{q.label}</b>
-                    <span>{q.use}</span>
-                  </button>
-                ))}
+            <>
+              <hr className="insp-divider" />
+              <div className="ed-group" role="group" aria-label={w.quality}>
+                <span className="ed-label">{w.quality}</span>
+                <div className="ed-seg">
+                  {qualities(t).map((q) => (
+                    <button key={q.value} type="button" aria-pressed={choice.quality === q.value} onClick={() => set({ quality: q.value })}>
+                      <b>{q.label}</b>
+                      <span>{q.use}</span>
+                    </button>
+                  ))}
+                </div>
+                {gif && <span className="ed-help">{w.gifQuality[choice.quality]}</span>}
               </div>
-              {gif && <span className="ed-help">{w.gifQuality[choice.quality]}</span>}
-            </div>
+            </>
           )}
 
           {precise && v && (
@@ -207,8 +201,11 @@ export function ExportSection(props: ExportProps) {
             />
           )}
 
-          {/* A video and a GIF keep their own rate: 직접's typing does not carry over either. */}
           {precise && v && <FrameRateGroup key={gif ? "gif" : "video"} t={t} v={v} choice={choice} set={set} />}
+
+          {precise && ((!gif && props.shown) || (info && choice.codec !== "source" && holdsTenBit(choice.codec)) || (gif && props.shown)) && (
+            <hr className="insp-divider" />
+          )}
 
           {precise && !gif && props.shown && <VideoSizeGroup t={t} shown={props.shown} short={choice.videoShort} onShort={(videoShort) => set({ videoShort })} />}
 
@@ -218,15 +215,18 @@ export function ExportSection(props: ExportProps) {
 
           {precise && gif && props.shown && <GifSizeGroup t={t} shown={props.shown} short={choice.gifShort} onShort={(gifShort) => set({ gifShort })} />}
 
-          {/* A GIF has no sound: its foot says so. */}
-          {!gif && <AudioGroup t={t} info={info} remove={choice.removeAudio} onRemove={(removeAudio) => set({ removeAudio })} />}
+          {!gif && (
+            <>
+              <hr className="insp-divider" />
+              <AudioGroup t={t} info={info} remove={choice.removeAudio} onRemove={(removeAudio) => set({ removeAudio })} />
+            </>
+          )}
         </>
       )}
     </div>
   );
 }
 
-/** 해상도 of a video: 원본 · 1080p · 720p (the short side, never larger), from the picture the 화면 효과 made. */
 function VideoSizeGroup({ t, shown, short, onShort }: { t: Messages; shown: [number, number]; short: number | null; onShort: (s: number | null) => void }) {
   const w = t.exportPanel;
   const b = videoSizeButtons(shown, short);
@@ -255,7 +255,6 @@ function VideoSizeGroup({ t, shown, short, onShort }: { t: Messages; shown: [num
   );
 }
 
-/** 비트 깊이: as the source, or 10 bits for an 8-bit source too (H.265 · AV1 · VP9). A 10-bit source always stays 10-bit. */
 function TenBitGroup({ t, info, on, onChange }: { t: Messages; info: MediaInfo; on: boolean; onChange: (on: boolean) => void }) {
   const w = t.exportPanel;
   const always = wantsTenBit(info);
@@ -275,10 +274,6 @@ function TenBitGroup({ t, info, on, onChange }: { t: Messages; info: MediaInfo; 
   );
 }
 
-/**
- * 소리: 유지 · 제거, for 무손실 and 정밀 alike. 제거 leaves every audio track out, PiP sound too. A
- * source without sound has nothing to take out (the choice stays for the next file).
- */
 function AudioGroup({ t, info, remove, onRemove }: { t: Messages; info: MediaInfo | null; remove: boolean; onRemove: (r: boolean) => void }) {
   const w = t.exportPanel;
   const silent = info !== null && info.audio.length === 0;
@@ -301,11 +296,6 @@ function AudioGroup({ t, info, remove, onRemove }: { t: Messages; info: MediaInf
   );
 }
 
-/**
- * 프레임레이트: 원본 · a few caps · 직접 (a typed number). A video and a GIF keep their own choice
- * (a GIF wants far fewer frames). A cap at or above the source's rate does nothing, so its button is
- * off, as 출력 크기's presets that would enlarge are.
- */
 function FrameRateGroup({ t, v, choice, set }: { t: Messages; v: VideoStream; choice: ExportChoice; set: (p: Partial<ExportChoice>) => void }) {
   const w = t.exportPanel;
   const gif = choice.codec === "gif";
@@ -365,7 +355,6 @@ function FrameRateGroup({ t, v, choice, set }: { t: Messages; v: VideoStream; ch
   );
 }
 
-/** GIF 크기: 원본 · short side 480 / 360 / 240 (never larger), from the picture the 화면 효과 made. */
 function GifSizeGroup({ t, shown, short, onShort }: { t: Messages; shown: [number, number]; short: number | null; onShort: (s: number | null) => void }) {
   const w = t.exportPanel;
   const b = gifSizeButtons(shown, short);
@@ -394,9 +383,9 @@ function GifSizeGroup({ t, shown, short, onShort }: { t: Messages; shown: [numbe
   );
 }
 
-/** The panel's fixed foot: the original's size and the result's (크기), the result's name and what to expect, 내보내기. */
+/** Fixed Export Dock at the bottom of the inspector: summary spec link, size estimate, output name, CTA. */
 export function ExportFooter(props: ExportProps) {
-  const { info, choice, editor, length, whole, canExport, item, starting, error } = props;
+  const { info, choice, editor, length, whole, canExport, item, starting, error, onOpenExport } = props;
   const t = useT();
   const w = t.exportPanel;
   const precise = choice.mode === "precise";
@@ -404,29 +393,46 @@ export function ExportFooter(props: ExportProps) {
   const note = info ? saveNote(t, info, choice, props.picture, props.shown) : precise ? w.saveNotePrecise : w.saveNoteLossless;
   const unfinished = item !== null && (item.state === "waiting" || item.state === "running");
   const size = info ? sizeLine(t, info, choice, length, props.estimate) : null;
-  // The result's size of settings no longer shown: dimmed until the new one comes.
   const stale = precise && props.estimate.stale && props.estimate.entry !== null;
+  const codecText =
+    choice.codec === "source"
+      ? info?.video
+        ? codecLabel(precise ? targetCodec("source", info.video.codec) : info.video.codec)
+        : w.keepCodec
+      : choice.codec === "gif"
+        ? "GIF"
+        : codecLabel(choice.codec);
+  const specSummary = precise ? `${w.precise} · ${codecText} · ${t.quality[choice.quality].label}` : `${w.lossless} · ${codecText}`;
+
   return (
-    <>
+    <div className="ed-dock">
+      {onOpenExport && (
+        <button type="button" className="ed-dock-spec" title={w.openSettingsTitle} onClick={onOpenExport}>
+          <span className="ed-dock-spec-main">{specSummary}</span>
+          <span className="ed-dock-spec-act">{w.changeSettings} →</span>
+        </button>
+      )}
       {size && (
         <div className="ed-size">
-          <span className="ed-label">{t.exportSize.label}</span>
           <span className="ed-size-line">
-            <span className="mono">{size.source}</span>
+            <span className="mono ed-size-src">{size.source}</span>
             <span aria-hidden="true" className="ed-size-arrow">
               →
             </span>
             <span className={`ed-size-result ${size.tone}${stale ? " stale" : ""}`} title={size.title ?? undefined}>
               {size.result}
             </span>
-            {size.saving && <span className={`ed-size-saving${stale ? " stale" : ""}`}>{size.saving}</span>}
           </span>
+          {size.saving && <span className={`ed-size-saving${stale ? " stale" : ""}`}>{size.saving}</span>}
         </div>
       )}
       <div className="ed-save">
-        <span className="ed-label">{w.saveTo}</span>
-        <span className="mono ed-save-name">{name}</span>
-        <span className="ed-label">{note}</span>
+        <span className="mono ed-save-name" title={name}>
+          {name}
+        </span>
+        <span className="ed-label" title={note}>
+          {note}
+        </span>
       </div>
 
       <button type="button" className="ed-export" disabled={!canExport || starting} onClick={props.onExport}>
@@ -434,6 +440,6 @@ export function ExportFooter(props: ExportProps) {
       </button>
       {unfinished && <span className="ed-help">{w.again}</span>}
       {error && <p className="error small">{say(t, error)}</p>}
-    </>
+    </div>
   );
 }

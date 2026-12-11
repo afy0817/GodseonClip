@@ -1,5 +1,5 @@
-// 작업 큐 (canvas UI mockup Queue.dc.html): what runs, what waits (in order), what finished.
-// Rust holds the queue (queue.rs); this screen only asks it to cancel, move, remove or restart.
+// 작업 큐 workspace: single 46px header with live summary and concurrency segment buttons (1-4),
+// full-width sections for Running, Waiting and History separated by horizontal dividers.
 
 import { useState } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -8,9 +8,8 @@ import { say } from "../../lib/i18n/text";
 import type { QueueItem } from "../../lib/ipc";
 import { type QueueState, useNow } from "../../lib/useQueue";
 import { ArrowUpIcon, CheckIcon, CloseIcon, StopIcon, WarningIcon } from "../editor/icons";
-import { TopBar, type WorkKind } from "../editor/TopBar";
+import { TopBar } from "../editor/TopBar";
 import {
-  activeCount,
   baseName,
   finishedLine,
   groupItems,
@@ -25,23 +24,18 @@ import "../editor/editor.css";
 import "./queue.css";
 
 interface Props {
-  /** False while another screen covers this one. */
   active: boolean;
   queue: QueueState;
-  /** 자르기 · 구간 제거 · 일괄 변환 in the header: back to that screen. */
-  onKind: (k: WorkKind) => void;
-  onOpenSettings: () => void;
 }
 
 const CONCURRENCY = [1, 2, 3, 4];
 
-export function QueueScreen({ active, queue, onKind, onOpenSettings }: Props) {
+export function QueueScreen({ active, queue }: Props) {
   const t = useT();
   const w = t.queue;
   const { items, snapshot, actions } = queue;
   const groups = groupItems(items);
   const now = useNow(active && groups.running.length > 0);
-  // Items whose FFmpeg log is open.
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
   const toggle = (id: number) =>
     setOpen((s) => {
@@ -49,69 +43,85 @@ export function QueueScreen({ active, queue, onKind, onOpenSettings }: Props) {
       if (!next.delete(id)) next.add(id);
       return next;
     });
+  const concurrency = snapshot?.concurrency ?? 1;
 
   return (
     <div className="ed q">
       <TopBar
         active={active}
-        kind={null}
-        onKind={onKind}
-        queueCount={activeCount(items)}
-        queueCurrent
-        onOpenQueue={() => window.scrollTo(0, 0)}
-        onOpenSettings={onOpenSettings}
-      />
-
-      <main className="q-main">
-        <div className="q-head">
-          <div className="q-title">
+        hideActivity
+        left={
+          <div className="q-head-left">
             <h1>{t.topBar.queue}</h1>
-            <span className="q-sub">{snapshot ? queueSummary(t, items) : t.stage.loading}</span>
+            <span className="q-head-sub">{snapshot ? queueSummary(t, items) : t.stage.loading}</span>
           </div>
-          <div className="q-controls">
-            <label htmlFor="q-concurrency">{w.concurrency}</label>
-            <select
-              id="q-concurrency"
-              className="q-select"
-              value={snapshot?.concurrency ?? 1}
-              title={w.concurrencyTitle}
-              onChange={(e) => actions.setConcurrency(Number(e.target.value))}
-            >
+        }
+        right={
+          <div className="q-head-controls">
+            <span className="q-con-label">{w.concurrency}</span>
+            <div className="q-con-seg" role="group" aria-label={w.concurrency} title={w.concurrencyTitle}>
               {CONCURRENCY.map((n) => (
-                <option key={n} value={n}>
-                  {w.concurrencyN(n)}
-                </option>
+                <button
+                  key={n}
+                  type="button"
+                  aria-pressed={concurrency === n}
+                  onClick={() => actions.setConcurrency(n)}
+                >
+                  {n}
+                </button>
               ))}
-            </select>
+            </div>
             <button type="button" className="ed-btn" disabled={groups.waiting.length === 0} onClick={actions.cancelWaiting}>
               {w.cancelWaiting}
             </button>
           </div>
-        </div>
+        }
+      />
+
+      <main className="q-main">
         {queue.error && (
-          <p className="error small q-error">
-            {say(t, queue.error)}{" "}
-            <button type="button" className="link" onClick={queue.clearError}>
+          <div className="q-error-bar" role="alert">
+            <span className="error small">{say(t, queue.error)}</span>
+            <button type="button" className="link small" onClick={queue.clearError}>
               {t.convertScreen.close}
             </button>
-          </p>
+          </div>
         )}
 
         <section aria-label={w.running} className="q-section">
-          <h2 className="q-h2">{w.running}</h2>
+          <div className="q-section-head">
+            <h2 className="q-h2">
+              {w.running}
+              {groups.running.length > 0 && <span className="q-count mono">{groups.running.length}</span>}
+            </h2>
+          </div>
           {groups.running.length === 0 ? (
             <p className="q-empty">{w.noRunning}</p>
           ) : (
-            groups.running.map((item) => (
-              <RunningCard key={item.id} item={item} now={now} logOpen={open.has(item.id)} onLog={() => toggle(item.id)} onCancel={() => actions.cancel(item.id)} />
-            ))
+            <div className="q-cards">
+              {groups.running.map((item) => (
+                <RunningCard
+                  key={item.id}
+                  item={item}
+                  now={now}
+                  logOpen={open.has(item.id)}
+                  onLog={() => toggle(item.id)}
+                  onCancel={() => actions.cancel(item.id)}
+                />
+              ))}
+            </div>
           )}
         </section>
 
+        <hr className="insp-divider" />
+
         <section aria-label={w.waiting} className="q-section">
-          <h2 className="q-h2">
-            {w.waiting} · {groups.waiting.length}
-          </h2>
+          <div className="q-section-head">
+            <h2 className="q-h2">
+              {w.waiting}
+              <span className="q-count mono">{groups.waiting.length}</span>
+            </h2>
+          </div>
           {groups.waiting.length === 0 ? (
             <p className="q-empty">{w.noWaiting}</p>
           ) : (
@@ -152,9 +162,14 @@ export function QueueScreen({ active, queue, onKind, onOpenSettings }: Props) {
           )}
         </section>
 
+        <hr className="insp-divider" />
+
         <section aria-label={w.finishedLabel} className="q-section">
           <div className="q-section-head">
-            <h2 className="q-h2">{w.finished}</h2>
+            <h2 className="q-h2">
+              {w.finished}
+              {groups.finished.length > 0 && <span className="q-count mono">{groups.finished.length}</span>}
+            </h2>
             {groups.finished.length > 0 && (
               <button type="button" className="link small" onClick={actions.clearFinished}>
                 {w.clearHistory}
